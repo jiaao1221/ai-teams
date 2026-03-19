@@ -116,3 +116,18 @@ export const workflowEvents = sqliteTable("workflow_events", {
   payload: text("payload", { mode: "json" }).notNull().default("{}"),
   timestamp: text("timestamp").notNull(),
 });
+
+export const knowledgeBase = sqliteTable("knowledge_base", {
+  id: text("id").primaryKey(),
+  projectId: text("project_id").notNull().references(() => projects.id),
+  category: text("category", {
+    enum: ["design_doc", "api_contract", "code_convention", "adr", "project_memory"]
+  }).notNull(),
+  title: text("title").notNull(),
+  content: text("content").notNull(),
+  tags: text("tags", { mode: "json" }).notNull().default("[]"),
+  producedBy: text("produced_by"),
+  version: integer("version").notNull().default(1),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+});
