@@ -3,10 +3,15 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
+    "dev": "bash scripts/dev.sh",
     "build": "next build",
-    "start": "next start",
-    "lint": "eslint"
+    "start": "bash scripts/start.sh",
+    "dev:next": "next dev",
+    "start:next": "next start",
+    "lint": "eslint",
+    "test": "vitest run",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "node -e \"const{createDb}=require('./src/lib/db');const{migrate}=require('drizzle-orm/better-sqlite3/migrator');migrate(createDb(process.env.DATABASE_URL||'./data/ai-teams.db'),{migrationsFolder:'./drizzle'});console.log('Done')\""
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.80.0",

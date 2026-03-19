@@ -1,5 +1,7 @@
 import Database from "better-sqlite3";
 import { drizzle, BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
+import { migrate } from "drizzle-orm/better-sqlite3/migrator";
+import path from "path";
 import * as schema from "./schema";
 
 export type DB = BetterSQLite3Database<typeof schema>;
@@ -17,6 +19,11 @@ export function getDb(): DB {
   if (!_db) {
     const url = process.env.DATABASE_URL || "./data/ai-teams.db";
     _db = createDb(url);
+    // Auto-run migrations on first connection
+    try {
+      const migrationsPath = path.join(process.cwd(), "drizzle");
+      migrate(_db, { migrationsFolder: migrationsPath });
+    } catch {}
   }
   return _db;
 }
