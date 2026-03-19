@@ -1,36 +1,52 @@
+import type { TaskStatus } from './types'
+
 export interface SchedulableTask {
-  id: string;
-  dependsOn: string[];
-  status: "pending" | "running" | "reviewing" | "completed" | "failed";
+  id: string
+  status: TaskStatus
+  dependsOn: string[]
+  group?: string
+}
+
+interface GetReadyOptions {
+  maxConcurrency?: number
 }
 
 export class TaskScheduler {
-  private tasks: Map<string, SchedulableTask>;
+  private tasks: SchedulableTask[]
 
   constructor(tasks: SchedulableTask[]) {
-    this.tasks = new Map(tasks.map(t => [t.id, { ...t }]));
+    this.tasks = tasks
   }
 
-  getReady(): SchedulableTask[] {
-    const completed = new Set(
-      Array.from(this.tasks.values()).filter(t => t.status === "completed").map(t => t.id)
-    );
-    return Array.from(this.tasks.values()).filter(t => {
-      if (t.status !== "pending") return false;
-      return t.dependsOn.every(d => completed.has(d));
-    });
+  getReady(options?: GetReadyOptions): SchedulableTask[] {
+    const completedIds = new Set(
+      this.tasks.filter(t => t.status === 'completed').map(t => t.id)
+    )
+    const runningCount = this.tasks.filter(t => t.status === 'running').length
+
+    const ready = this.tasks.filter(t => {
+      if (t.status !== 'pending') return false
+      return t.dependsOn.every(dep => completedIds.has(dep))
+    })
+
+    if (options?.maxConcurrency) {
+      const available = options.maxConcurrency - runningCount
+      return ready.slice(0, Math.max(0, available))
+    }
+
+    return ready
   }
 
-  markStatus(taskId: string, status: SchedulableTask["status"]) {
-    const task = this.tasks.get(taskId);
-    if (task) task.status = status;
+  markStatus(taskId: string, status: TaskStatus): void {
+    const task = this.tasks.find(t => t.id === taskId)
+    if (task) task.status = status
   }
 
   isComplete(): boolean {
-    return Array.from(this.tasks.values()).every(t => t.status === "completed" || t.status === "failed");
+    return this.tasks.every(t => t.status === 'completed' || t.status === 'failed')
   }
 
   hasFailed(): boolean {
-    return Array.from(this.tasks.values()).some(t => t.status === "failed");
+    return this.tasks.some(t => t.status === 'failed')
   }
 }
