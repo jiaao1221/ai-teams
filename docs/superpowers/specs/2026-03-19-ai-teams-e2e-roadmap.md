@@ -36,10 +36,10 @@
 | **Product Manager** | Discovery → Release Planning | 市场调研报告、用户画像、PRD（含 Epic/Story/AC）、版本规划、RICE 优先级矩阵 |
 | **UX Designer** | Discovery | 用户流程图、信息架构、线框图/原型、设计系统（design tokens）、A11y 审查报告 |
 | **Architect** | Planning | 技术选型报告 + ADR、系统架构图（C4）、组网图（网络拓扑）、数据流图、API 契约（OpenAPI）、数据模型（ER 图）、IaC 模板 |
-| **SE（系统工程师）** | Planning → Implementation | HLD（概要设计）、LLD（详细设计）、SR/AR 拆分与分配、接口定义、模块间依赖分析 |
+| **SE（系统工程师）** | Detailed Design | HLD（概要设计）、LLD（详细设计）、SR/AR 拆分与分配、接口定义、模块间依赖分析 |
 | **Engineer（多实例）** | Implementation | 代码实现（TDD）、单元测试、代码自测、git 分支管理 |
-| **QA Engineer（多实例）** | 与 Implementation 并行 | 测试计划、测试用例设计、自动化测试脚本（单元/集成/E2E/性能）、测试报告、覆盖率报告 |
-| **Code Reviewer** | Implementation（合入门禁） | 代码检视意见、合入/打回决策、代码规范合规检查 |
+| **QA Engineer（多实例）** | Detailed Design → Implementation → Finishing → Delivery | 测试计划、测试用例设计、自动化测试脚本（单元/集成/E2E/性能）、测试报告、覆盖率报告 |
+| **Code Reviewer** | Implementation（合入门禁）→ Finishing（全局审查） | 代码检视意见、合入/打回决策、代码规范合规检查、跨服务一致性审查 |
 | **Security Engineer** | Security Audit | SAST/SCA 扫描报告、密钥泄露报告、安全修复建议 |
 | **DevOps Engineer** | Delivery | CI/CD 配置、Docker 镜像、K8s 部署、环境管理、发布执行 |
 | **SRE Engineer** | Operations | 监控配置、告警规则、事故分析报告、SLO 报告、容量规划 |
@@ -94,7 +94,7 @@ DONE
 
 ### 3.3 子工作流机制
 
-大型微服务项目在 Planning 阶段由 Architect 拆解为多个子项目（每个微服务一个），每个子项目生成独立的子工作流：
+大型微服务项目在 Detailed Design 阶段由 SE 拆解为多个子项目（每个微服务一个），每个子项目生成独立的子工作流：
 
 ```
 主工作流: Discovery → Brainstorming → Planning → Detailed Design
@@ -108,18 +108,41 @@ DONE
 
 ### 3.4 Gate 类型
 
-V1 的 gate 类型（auto/human/hybrid）保留，新增：
+V1 的 gate 基础类型（auto/human/hybrid）保留，作为 Gate 的执行模式。在此基础上，通过条件模板定义专用 Gate：
 
-| Gate 类型 | 说明 |
-|-----------|------|
+**基础类型（DB schema 中的 type 字段）：**
+
+| 基础类型 | 说明 |
+|----------|------|
 | `auto` | 自动评估条件，全部满足即通过 |
 | `human` | 需要人类审批 |
 | `hybrid` | 自动条件 + 人类审批 |
-| `dependency_gate` | 等待上游子工作流完成（V2 新增） |
-| `security_gate` | 安全扫描全部通过才放行（V2 新增） |
-| `merge_gate` | 代码门禁：lint + test + coverage + review 全通过（V2 新增） |
-| `integration_gate` | 跨服务集成测试通过才进入 Delivery（V3 新增） |
-| `rollback_gate` | 部署后健康检查失败自动触发回滚（V3 新增） |
+
+**条件模板（基于 auto 类型的预定义条件集）：**
+
+| 模板名称 | 基础类型 | 条件集 | 版本 |
+|----------|----------|--------|------|
+| `merge_gate` | auto | lint + test + coverage + review 全通过 | V2 |
+| `security_gate` | auto | SAST + SCA + secret scan 全通过 | V2 |
+| `integration_gate` | auto | 跨服务集成测试通过 | V3 |
+| `rollback_gate` | auto | 部署后健康检查，失败触发回滚 | V3 |
+
+**工作流同步原语（独立于质量 Gate）：**
+
+| 原语 | 说明 | 版本 |
+|------|------|------|
+| `dependency_gate` | 等待上游子工作流完成后放行，不做质量判断 | V2 |
+
+### 3.5 阶段循环与重试策略
+
+当 Gate 失败导致阶段回退时（如 Security Audit 失败回退到 Implementation），适用以下策略：
+
+- **最大重试次数**：同一 Gate 最多重试 3 次，超过后暂停工作流并通知人类
+- **失败分类**：
+  - 相同失败（same issue）：同一扫描规则/同一测试用例连续失败，计入重试计数
+  - 新失败（new issue）：不同的失败原因，重置该 issue 的重试计数
+- **退避策略**：第 2 次重试前，Agent 必须先分析前次失败的根因并在修复说明中引用；第 3 次重试升级为人类介入
+- **死循环防护**：如果两个阶段之间的回退循环总次数超过 5 次，强制暂停并通知人类决策
 
 ---
 
@@ -131,6 +154,7 @@ V1 的 gate 类型（auto/human/hybrid）保留，新增：
 ┌─ 基础工具层（所有 Agent 可用）
 │   file_read, file_write, shell（V1 已有）
 │   + web_search, http_client                    [V2]
+│   + kb_query（共享知识库检索）                    [V2]
 │
 ├─ 开发工具层
 │   + git（branch/commit/PR/merge/conflict）     [V2]
@@ -232,6 +256,8 @@ V1 的 gate 类型（auto/human/hybrid）保留，新增：
 ## 6. 全托管执行流程（V 模型）
 
 ### 6.1 V 模型对应关系
+
+> 注：经典 V 模型中每个设计阶段对应一个验证阶段。Discovery ←→ Operations 是对 V 模型的扩展——Operations 不验证 Discovery 的产出，而是生成新的输入反馈到下一轮 Discovery，形成持续迭代闭环。
 
 ```
 左侧（设计）                              右侧（验证）
@@ -432,23 +458,47 @@ Detailed Design（详细设计）    ←→    Unit Test（单元测试）
 
 **目标**：让 AI Teams 能全自动交付一个完整的微服务项目（从想法到代码交付）
 
-**关键交付物**：
+#### V2.0：引擎基础 + 核心工具
 
-- 新增 UX Designer Agent + Security Engineer Agent + SE Agent
-- 新增 Discovery 阶段 + Detailed Design 阶段 + Security Audit 阶段
+优先级最高，后续所有能力依赖此基础。
+
+- 工作流引擎升级：条件分支、并行阶段、循环重试、子工作流
+- 工具扩展（基础）：git、code_index、web_search、http_client、kb_query
+- Agent 间直接通信机制
+- 共享知识库（`knowledge_base` 表 + `kb_query` 工具）
+- 阶段循环重试策略（max 3 次 + 死循环防护）
+
+#### V2.1：角色扩展 + 流程补全
+
+在引擎基础上补齐角色和阶段。
+
+- 新增 SE Agent + Detailed Design 阶段
+- SE 输出 HLD/LLD，拆分 SR/AR 并分配
 - PM 产出升级为正式 PRD（Epic/Story/AC + 版本规划 + RICE 排序）
 - Architect 产出升级为完整架构交付物集（架构图、组网图、数据流图、API 契约、ER 图、ADR）
-- SE 输出 HLD/LLD，拆分 SR/AR 并分配给不同 Engineer
-- 工作流引擎支持条件分支、并行阶段、循环重试、子工作流、多版本并行
-- 工具扩展：git、browser、code_index、database、package_manager、image_generate、design_token、diagram、sast_scan、dependency_audit、secret_scan、web_search、http_client
+- 工具扩展（设计）：diagram、database、package_manager
+- 新增 UX Designer Agent + Discovery 阶段
+- 工具扩展（UX）：image_generate、design_token、browser
+
+#### V2.2：并行开发 + 质量门禁
+
+多 Agent 并行协作和代码质量保障。
+
 - 多 Engineer 并行开发 + 多 QA 并行测试
-- 代码合入门禁（自动化检查 + Code Reviewer 检视）
+- 并行开发冲突解决机制（文件级乐观锁 + 3-way merge）
+- 代码合入门禁（merge_gate：自动化检查 + Code Reviewer 检视）
 - git 分支管理（feature branch → develop → main）
-- Agent 间直接通信 + 共享知识库
-- 并行开发冲突解决机制
-- 测试金字塔完整覆盖（单元/集成/E2E/性能/安全）
+- 测试金字塔完整覆盖（单元/集成/E2E/性能）
+
+#### V2.3：安全 + 可观测性 + 版本管理
+
+收尾能力，形成完整的 V2 闭环。
+
+- 新增 Security Engineer Agent + Security Audit 阶段
+- 工具扩展（安全）：sast_scan、dependency_audit、secret_scan
 - 执行可观测性大盘 + 质量度量
 - 版本迭代管理（Release Planning + 多版本并行）
+- DB schema 扩展：`knowledge_base` 表、SR/AR 任务模型、metrics 事件类型
 
 ### V3：打通交付运维
 
