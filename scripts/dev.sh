@@ -43,4 +43,13 @@ echo "🚀 Starting development server on http://localhost:${PORT:-3000}"
 echo "   Press Ctrl+C to stop"
 echo ""
 
-exec npx next dev -p "${PORT:-3000}"
+# 清理占用端口的进程
+_PORT="${PORT:-3000}"
+_PIDS=$(lsof -ti:"$_PORT" 2>/dev/null || true)
+if [ -n "$_PIDS" ]; then
+  echo "⚠️  Port $_PORT is in use, killing existing processes..."
+  echo "$_PIDS" | xargs kill -9 2>/dev/null || true
+  sleep 1
+fi
+
+exec npx next dev -H 0.0.0.0 -p "$_PORT"
