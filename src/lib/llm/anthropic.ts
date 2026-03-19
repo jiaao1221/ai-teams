@@ -6,7 +6,10 @@ export class AnthropicProvider implements LLMProvider {
   private client: Anthropic;
 
   constructor(apiKey: string) {
-    this.client = new Anthropic({ apiKey });
+    this.client = new Anthropic({
+      apiKey,
+      baseURL: process.env.ANTHROPIC_BASE_URL || undefined,
+    });
   }
 
   formatMessages(messages: ChatMessage[]): {

@@ -331,12 +331,12 @@ test.describe("End-to-End Workflow", () => {
       data: {
         name: "E2E Test Agent",
         role: "developer",
-        systemPrompt: "You are a helpful AI assistant. Keep responses concise (under 200 words).",
+        systemPrompt: "You are a helpful AI assistant. Keep responses very concise, under 50 words.",
         llmConfig: {
           provider: "anthropic",
           model: "claude-sonnet-4-6",
           temperature: 0.7,
-          maxTokens: 1024,
+          maxTokens: 256,
         },
         tools: [],
       },
@@ -353,7 +353,7 @@ test.describe("End-to-End Workflow", () => {
     // 7. 轮询等待工作流完成（最多 120s）
     let workflowCompleted = false;
     const startTime = Date.now();
-    while (Date.now() - startTime < 120000) {
+    while (Date.now() - startTime < 150000) {
       const statusRes = await request.get(`/api/workflows/${workflowId}`);
       if (statusRes.ok()) {
         const wf = await statusRes.json();

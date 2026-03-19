@@ -17,8 +17,8 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
   const run = new WorkflowRunRepository(db).create({ projectId: wf.projectId, workflowId: id });
 
   const engine = new WorkflowEngine(id);
-  const runtime = new AgentRuntime();
-  const runner = new WorkflowRunner(db, engine, runtime, wf.projectId, id);
+  const agentRuntime = new AgentRuntime();
+  const runner = new WorkflowRunner(db, engine, agentRuntime, wf.projectId, id);
 
   // Fire and forget — runner updates DB status as it progresses
   runner.run(run.id).catch((err) => {

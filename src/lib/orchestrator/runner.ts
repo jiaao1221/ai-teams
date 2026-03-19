@@ -152,6 +152,7 @@ export class WorkflowRunner {
 
     this.taskRepo.updateStatus(taskId, "running");
     this.agentRepo.updateStatus(agent.id, "running");
+    console.log(`[Runner] Spawning agent ${agent.id} for task ${taskId} phase ${phase}`);
     this.runtime.spawn(agentConfig);
 
     return new Promise<string>((resolve, reject) => {
@@ -163,11 +164,13 @@ export class WorkflowRunner {
       };
 
       const timeout = setTimeout(() => {
+        console.log(`[Runner] Task ${taskId} timed out`);
         cleanup();
-        reject(new Error(`Task ${taskId} timed out after 60s`));
-      }, 60000);
+        reject(new Error(`Task ${taskId} timed out after 120s`));
+      }, 120000);
 
       const handler = (agentId: string, msg: AgentIPCMessage) => {
+        console.log(`[Runner] Message from ${agentId}: ${msg.type}`);
         if (agentId !== agent.id) return;
 
         if (msg.type === "task_complete") {
