@@ -484,29 +484,33 @@ export class WorkflowRunner {
     this.runtime.spawn(agentConfig);
 
     return new Promise<string>((resolve, reject) => {
-      const timeout = setTimeout(() => {
+      const cleanup = () => {
+        clearTimeout(timeout);
+        this.runtime.removeListener("message", handler);
         this.runtime.kill(agent.id);
         this.agentRepo.updateStatus(agent.id, "idle");
+      };
+
+      const timeout = setTimeout(() => {
+        cleanup();
         reject(new Error(`Task ${taskId} timed out after 60s`));
       }, 60000);
 
-      this.runtime.on("message", (agentId: string, msg: AgentIPCMessage) => {
+      const handler = (agentId: string, msg: AgentIPCMessage) => {
         if (agentId !== agent.id) return;
 
         if (msg.type === "task_complete") {
-          clearTimeout(timeout);
-          this.runtime.kill(agent.id);
-          this.agentRepo.updateStatus(agent.id, "idle");
+          cleanup();
           resolve((msg.payload.result as string) || "");
         }
 
         if (msg.type === "task_error") {
-          clearTimeout(timeout);
-          this.runtime.kill(agent.id);
-          this.agentRepo.updateStatus(agent.id, "idle");
+          cleanup();
           reject(new Error((msg.payload.error as string) || "Task failed"));
         }
-      });
+      };
+
+      this.runtime.on("message", handler);
 
       this.runtime.send(agent.id, {
         type: "task_assign",
@@ -553,6 +557,8 @@ export class WorkflowRunner {
         this.engine.passGate(currentPhase);
         this.projectRepo.update(this.projectId, { phase: PHASE_ORDER[idx + 1] });
       }
+    } else if (status === "failed") {
+      throw new Error(`Gate failed for phase ${currentPhase}`);
     }
   }
 }
@@ -590,7 +596,9 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   const { id } = await params;
   const repo = new ArtifactRepository(getDb());
   const artifacts = repo.findByProject(id);
-  return NextResponse.json(artifacts);
+  // Strip content to keep polling lightweight
+  const summary = artifacts.map(({ content, ...rest }) => rest);
+  return NextResponse.json(summary);
 }
 ```
 
@@ -687,6 +695,8 @@ export default function ProjectPage() {
   }, [params.id]);
 
   const fetchWorkflowStatus = useCallback(async (wfId: string) => {
+    // Note: GET /api/workflows/[id] returns full graph (nodes+edges). Acceptable for now;
+    // optimize later with a lightweight /status endpoint if polling becomes a bottleneck.
     const res = await fetch(`/api/workflows/${wfId}`);
     if (res.ok) {
       const wf: Workflow = await res.json();
@@ -800,8 +810,8 @@ test.describe("Documentation Page", () => {
 
   test("shows UI introduction section", async ({ page }) => {
     await page.goto("/docs");
-    await expect(page.getByText("首页")).toBeVisible();
-    await expect(page.getByText("项目详情页")).toBeVisible();
+    await expect(page.locator("#ui").getByText("首页")).toBeVisible();
+    await expect(page.locator("#ui").getByText("项目详情页")).toBeVisible();
   });
 
   test("FAQ accordion expands and collapses", async ({ page }) => {
