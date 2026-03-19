@@ -1,0 +1,40 @@
+import { eq } from "drizzle-orm";
+import { v4 as uuid } from "uuid";
+import { DB } from "../index";
+import { workflowEvents } from "../schema";
+
+interface AppendEventInput {
+  workflowId: string;
+  runId: string;
+  type: string;
+  payload: Record<string, unknown>;
+}
+
+export class EventRepository {
+  constructor(private db: DB) {}
+
+  append(input: AppendEventInput) {
+    const id = uuid();
+    this.db.insert(workflowEvents).values({
+      id,
+      workflowId: input.workflowId,
+      runId: input.runId,
+      type: input.type,
+      payload: input.payload,
+      timestamp: new Date().toISOString(),
+    }).run();
+    return this.findById(id)!;
+  }
+
+  findById(id: string) {
+    return this.db.select().from(workflowEvents).where(eq(workflowEvents.id, id)).get();
+  }
+
+  findByRun(runId: string) {
+    return this.db.select().from(workflowEvents).where(eq(workflowEvents.runId, runId)).all();
+  }
+
+  findByWorkflow(workflowId: string) {
+    return this.db.select().from(workflowEvents).where(eq(workflowEvents.workflowId, workflowId)).all();
+  }
+}
