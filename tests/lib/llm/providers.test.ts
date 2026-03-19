@@ -27,3 +27,20 @@ describe("OpenAIProvider", () => {
     expect(provider.name).toBe("openai");
   });
 });
+
+import { GoogleProvider } from "@/lib/llm/google";
+import { OllamaProvider } from "@/lib/llm/ollama";
+
+describe("GoogleProvider", () => {
+  it("has correct name", () => {
+    const provider = new GoogleProvider("fake-key");
+    expect(provider.name).toBe("google");
+  });
+});
+
+describe("OllamaProvider", () => {
+  it("has correct name", () => {
+    const provider = new OllamaProvider("http://localhost:11434");
+    expect(provider.name).toBe("ollama");
+  });
+});
