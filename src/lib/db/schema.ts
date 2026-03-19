@@ -100,6 +100,7 @@ export const workflowRuns = sqliteTable("workflow_runs", {
 export const messages = sqliteTable("messages", {
   id: text("id").primaryKey(),
   agentId: text("agent_id").notNull().references(() => agents.id),
+  targetAgentId: text("target_agent_id"),
   runId: text("run_id").notNull().references(() => workflowRuns.id),
   role: text("role", { enum: ["system", "assistant", "user", "tool"] }).notNull(),
   content: text("content").notNull(),

@@ -10,12 +10,14 @@ export type AgentIPCMessageType =
   | "llm_request"
   | "llm_response"
   | "status_update"
-  | "shutdown";
+  | "shutdown"
+  | "direct_message";
 
 export interface AgentIPCMessage {
   type: AgentIPCMessageType;
   payload: Record<string, unknown>;
   timestamp?: string;
+  targetAgentId?: string;
 }
 
 export interface AgentConfig {

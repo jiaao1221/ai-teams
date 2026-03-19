@@ -1,0 +1,1 @@
+ALTER TABLE `messages` ADD `target_agent_id` text;
