@@ -1,5 +1,6 @@
-import { AgentRoleTemplate, BUILT_IN_ROLES } from './roles'
-export { BUILT_IN_ROLES, AgentRoleTemplate }
+import { type AgentRoleTemplate, BUILT_IN_ROLES } from './roles'
+export { BUILT_IN_ROLES }
+export type { AgentRoleTemplate }
 export class AgentTemplateRegistry {
   private templates: Record<string, AgentRoleTemplate>
   constructor() { this.templates = { ...BUILT_IN_ROLES } }
