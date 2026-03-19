@@ -6,6 +6,8 @@ import { WorkflowEngine } from "@/lib/orchestrator/engine";
 import { AgentRuntime } from "@/lib/agents/runtime";
 import { WorkflowRunner } from "@/lib/orchestrator/runner";
 
+export const runtime = "nodejs";
+
 export async function POST(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const db = getDb();

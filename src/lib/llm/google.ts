@@ -20,8 +20,8 @@ export class GoogleProvider implements LLMProvider {
 
     const systemMsg = request.messages.find(m => m.role === "system");
     const chat = model.startChat({
-      history: history.slice(0, -1) as any,
-      systemInstruction: systemMsg ? { role: "user", parts: [{ text: systemMsg.content }] } as any : undefined,
+      history: history.slice(0, -1) as Parameters<typeof model.startChat>[0] extends { history?: infer H } ? H : never,
+      systemInstruction: systemMsg ? { role: "user" as const, parts: [{ text: systemMsg.content }] } : undefined,
     });
 
     const lastMsg = request.messages[request.messages.length - 1];

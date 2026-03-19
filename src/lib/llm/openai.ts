@@ -1,4 +1,5 @@
 import OpenAI from "openai";
+import type { ChatCompletionMessageFunctionToolCall } from "openai/resources/chat/completions/completions";
 import { LLMProvider, ChatRequest, ChatResponse, ToolCall } from "./types";
 
 export class OpenAIProvider implements LLMProvider {
@@ -22,8 +23,8 @@ export class OpenAIProvider implements LLMProvider {
 
     const choice = response.choices[0];
     const toolCalls: ToolCall[] = (choice.message.tool_calls || [])
-      .filter((tc: any) => tc.type === "function")
-      .map((tc: any) => ({
+      .filter((tc): tc is ChatCompletionMessageFunctionToolCall => tc.type === "function")
+      .map((tc) => ({
         id: tc.id,
         name: tc.function.name,
         arguments: JSON.parse(tc.function.arguments),

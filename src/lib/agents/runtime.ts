@@ -1,5 +1,4 @@
-import { fork, ChildProcess } from "child_process";
-import path from "path";
+import { ChildProcess } from "child_process";
 import { EventEmitter } from "events";
 import { AgentIPCMessage, AgentConfig } from "./types";
 
@@ -13,18 +12,16 @@ export class AgentRuntime extends EventEmitter {
   private agents = new Map<string, ManagedAgent>();
 
   spawn(config: AgentConfig): string {
-    const workerPath = path.join(__dirname, "worker.js");
-    const child = fork(workerPath, [], {
-      stdio: ["pipe", "pipe", "pipe", "ipc"],
-      env: { ...process.env, AGENT_CONFIG: JSON.stringify(config) },
-    });
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { spawnWorker } = require(/* turbopackIgnore: true */ "./spawner") as { spawnWorker: (p: string | undefined, env: NodeJS.ProcessEnv) => ChildProcess };
+    const child = spawnWorker(process.env.AGENT_WORKER_PATH, { ...process.env, AGENT_CONFIG: JSON.stringify(config) });
 
     const managed: ManagedAgent = { config, process: child, status: "idle" };
 
     child.on("message", (msg: AgentIPCMessage) => {
       this.emit("message", config.id, msg);
       if (msg.type === "status_update") {
-        managed.status = (msg.payload.status as any) || "idle";
+        managed.status = (msg.payload.status as ManagedAgent["status"]) || "idle";
         this.emit("status", config.id, managed.status);
       }
     });

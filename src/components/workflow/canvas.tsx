@@ -50,7 +50,7 @@ export function WorkflowCanvas({ currentPhase }: Props) {
   }, []);
 
   return (
-    <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes as any} fitView className="bg-slate-900">
+    <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} fitView className="bg-slate-900">
       <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="#1e293b" />
       <Controls className="!bg-slate-800 !border-slate-700" />
     </ReactFlow>

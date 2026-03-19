@@ -58,7 +58,7 @@ export class SandboxManager {
 
   async create(config: SandboxConfig): Promise<string> {
     const containerConfig = this.buildContainerConfig(config);
-    const container = await this.docker.createContainer(containerConfig as any);
+    const container = await this.docker.createContainer(containerConfig as Docker.ContainerCreateOptions);
     await container.start();
     this.containers.set(config.projectId, container);
     return container.id;
