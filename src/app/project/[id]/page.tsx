@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { PhaseSidebar } from "@/components/workflow/phase-sidebar";
 import { AgentPanel } from "@/components/workflow/agent-panel";
+import { WorkflowCanvas } from "@/components/workflow/canvas";
 
 interface Project { id: string; name: string; phase: string; }
 
@@ -27,9 +28,7 @@ export default function ProjectPage() {
           <button className="text-xs bg-slate-800 text-slate-400 px-2 py-1 rounded">Chat</button>
           <button className="text-xs bg-slate-800 text-slate-400 px-2 py-1 rounded">Monitor</button>
         </div>
-        <div className="flex items-center justify-center h-full text-slate-600">
-          Workflow Canvas — {project.name}
-        </div>
+        <WorkflowCanvas currentPhase={project.phase} />
       </div>
       <AgentPanel agents={[]} logs={[]} />
     </div>
