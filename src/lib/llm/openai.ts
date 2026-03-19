@@ -21,11 +21,13 @@ export class OpenAIProvider implements LLMProvider {
     });
 
     const choice = response.choices[0];
-    const toolCalls: ToolCall[] = (choice.message.tool_calls || []).map(tc => ({
-      id: tc.id,
-      name: tc.function.name,
-      arguments: JSON.parse(tc.function.arguments),
-    }));
+    const toolCalls: ToolCall[] = (choice.message.tool_calls || [])
+      .filter((tc: any) => tc.type === "function")
+      .map((tc: any) => ({
+        id: tc.id,
+        name: tc.function.name,
+        arguments: JSON.parse(tc.function.arguments),
+      }));
 
     return {
       content: choice.message.content || "",
