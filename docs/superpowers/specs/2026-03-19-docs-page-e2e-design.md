@@ -80,10 +80,10 @@
 
 ### 2.4 技术实现
 
-- 纯客户端组件（`"use client"`），文档内容直接写在 JSX 中
+- 页面主体为服务端组件（Server Component），静态内容无需发送 JS 到客户端
+- FAQ 折叠交互提取为独立的客户端组件 `src/components/docs/faq-accordion.tsx`（`"use client"` + `useState`）
 - Tailwind 排版，复用现有暗色主题样式
 - 页面内锚点导航（`#guide`、`#ui`、`#faq`）
-- FAQ 使用 `useState` 控制折叠/展开
 - 无额外依赖
 
 ---
@@ -143,12 +143,16 @@ POST /api/workflows/[id]/run
 ```
 收到 task_assign:
   1. 从 env 读取 AGENT_CONFIG（含 llmConfig）
-  2. 根据 provider 创建 LLMProvider 实例
+  2. 从 process.env 读取 API Key（如 ANTHROPIC_API_KEY）
+     - Worker 是子进程，继承父进程的 env，可直接访问环境变量
+     - 直接实例化 AnthropicProvider(apiKey)，不经过 LLMGateway 单例
   3. 构造 ChatRequest（system prompt + task description）
   4. 调用 provider.chat()
   5. 发送 task_complete，payload 包含 LLM 响应内容
   6. 如果出错，发送 task_error
 ```
+
+注意：`AgentRuntime.spawn()` 使用 `path.join(__dirname, "worker.js")` 定位 worker 文件。在 Next.js 构建环境中 `__dirname` 可能指向打包输出目录。需要在 `next.config.ts` 的 `serverExternalPackages` 中排除 worker 相关模块，或在 runner 中使用绝对路径。
 
 ### 3.5 WorkflowRunner 设计
 
@@ -156,37 +160,85 @@ POST /api/workflows/[id]/run
 
 ```typescript
 class WorkflowRunner {
-  // 依赖注入
   constructor(
     private db: Database,
     private engine: WorkflowEngine,
-    private scheduler: TaskScheduler,
-    private runtime: AgentRuntime
+    private runtime: AgentRuntime,
+    private projectId: string
   )
 
   // 主执行循环
   async run(runId: string): Promise<void> {
-    engine.start();
-    while (!scheduler.isComplete()) {
-      const ready = scheduler.getReady();
-      for (const task of ready) {
-        await this.executeTask(task, runId);
+    try {
+      // 1. 创建四个默认任务（每阶段一个，顺序依赖）
+      const tasks = this.createDefaultTasks(runId);
+      const scheduler = new TaskScheduler(tasks);
+
+      engine.start();
+
+      // 2. 按阶段顺序执行
+      for (const phase of PHASE_ORDER) {
+        // 获取当前阶段的就绪任务
+        const ready = scheduler.getReady();
+        const phaseTask = ready.find(t => t.id.startsWith(`task:${phase}`));
+        if (phaseTask) {
+          await this.executeTask(phaseTask, runId, phase);
+          scheduler.markStatus(phaseTask.id, "completed");
+        }
+
+        // 3. 评估门禁条件并推进
+        this.evaluateGateAndAdvance(phase);
       }
-      // 检查门禁，推进阶段
-      this.checkGatesAndAdvance();
+
+      engine.complete();
+      // 持久化最终状态：workflowRun.status = "completed"
+      this.persistRunStatus(runId, "completed");
+    } catch (err) {
+      engine.fail(String(err));
+      this.persistRunStatus(runId, "failed");
     }
-    engine.complete();
-    // 持久化最终状态
+  }
+
+  // 创建四个默认任务，顺序依赖
+  private createDefaultTasks(runId: string): SchedulableTask[] {
+    // 在 DB 中创建 4 条 task 记录，title 编码阶段信息：
+    //   "brainstorming:generate-spec"
+    //   "planning:generate-plan"       dependsOn: [brainstorming task]
+    //   "implementing:generate-code"   dependsOn: [planning task]
+    //   "finishing:generate-report"    dependsOn: [implementing task]
+    // title 格式为 "{phase}:{action}"，runner 通过 title.split(":")[0] 获取阶段
   }
 
   // 执行单个任务
-  private async executeTask(task, runId): Promise<void> {
-    // spawn agent → send task → wait for result → save artifact
+  private async executeTask(task, runId, phase): Promise<void> {
+    // 1. spawn agent → send task_assign（含上一阶段 artifact 作为上下文）
+    // 2. 等待 task_complete 消息
+    // 3. 将 LLM 响应保存为 artifact（type 由阶段决定）
+    //    - brainstorming → artifact type: spec
+    //    - planning → artifact type: plan
+    //    - implementing → artifact type: code
+    //    - finishing → artifact type: report
+    // 4. 更新 task.status = "completed"
+    // 5. kill agent 子进程
   }
 
-  // 检查门禁并推进
-  private checkGatesAndAdvance(): void {
-    // evaluate gate conditions → passGate if all met
+  // 评估门禁并推进阶段
+  private evaluateGateAndAdvance(currentPhase: WorkflowPhase): void {
+    // 1. 从 DB 加载当前阶段对应的 gate 记录
+    // 2. 对每个 condition（type: "artifact_exists"）：
+    //    查询 ArtifactRepository.findByProjectId(projectId)
+    //    检查对应 type 的 artifact 是否存在
+    //    如果存在，设置 condition.met = true
+    // 3. 调用 GateChecker.evaluate(conditions)
+    // 4. 如果返回 "passed"：
+    //    - 更新 gate.status = "passed" 到 DB
+    //    - engine.passGate(currentPhase)
+    //    - 更新 project.phase 到下一阶段
+    // 5. 如果返回 "failed"：标记 run 为 failed
+  }
+
+  private persistRunStatus(runId: string, status: string): void {
+    // 更新 workflowRuns 表的 status 和 completedAt
   }
 }
 ```
@@ -196,12 +248,18 @@ class WorkflowRunner {
 `/api/workflows/[id]/run` POST handler：
 
 ```
-1. 查找 workflow 和关联的 tasks
+1. 查找 workflow
 2. 创建 workflowRun 记录
-3. 实例化 WorkflowRunner
-4. 异步启动 runner.run()（不阻塞 HTTP 响应）
+3. 实例化 WorkflowRunner（传入 db, engine, runtime, projectId）
+4. 异步启动 runner.run()，用 .catch() 包裹确保异常时标记 run 为 failed：
+   runner.run(runId).catch(err => {
+     // 标记 workflowRun.status = "failed"
+     // 记录错误到 workflowEvents
+   })
 5. 返回 201 + run 记录
 ```
+
+注意：runner 在内存中异步执行，服务器重启会丢失运行中的工作流。这是当前简化版本的已知限制，后续可通过事件溯源（workflowEvents 表）实现恢复。
 
 ### 3.7 前端状态刷新
 
@@ -210,7 +268,8 @@ class WorkflowRunner {
 ```
 useEffect 中设置 setInterval（每 3 秒）：
   - GET /api/projects/[id] → 更新 project.phase
-  - GET /api/workflows/[id] → 更新 workflow status
+  - GET /api/workflows/[id] → 更新 workflow status（该端点已存在）
+  - GET /api/projects/[id]/artifacts → 获取产出物列表（新增端点）
   - 将 gates 和 artifacts 数据传入 PhaseSidebar
 当 workflow.status === "completed" 或 "failed" 时停止轮询
 ```
@@ -219,7 +278,8 @@ useEffect 中设置 setInterval（每 3 秒）：
 
 为了控制范围，做以下简化：
 
-- 每个阶段只有一个默认任务（由系统自动创建）
+- 每个阶段只有一个默认任务（由 WorkflowRunner.createDefaultTasks() 在运行时自动创建）
+- 任务通过 title 字段编码阶段信息，格式为 `"{phase}:{action}"`（如 `"brainstorming:generate-spec"`），runner 通过 `title.split(":")[0]` 获取所属阶段。不修改 tasks 表 schema。
 - Brainstorming 阶段任务：让 LLM 根据项目描述生成需求摘要（artifact type: spec）
 - Planning 阶段任务：让 LLM 根据需求生成实现计划（artifact type: plan）
 - Implementing 阶段任务：让 LLM 根据计划生成代码（artifact type: code）
@@ -227,6 +287,7 @@ useEffect 中设置 setInterval（每 3 秒）：
 - 门禁条件简化为 `artifact_exists`（上一阶段产出物存在即通过）
 - 不使用 Docker sandbox（直接在 worker 进程中调用 LLM）
 - 使用轮询而非 WebSocket 刷新前端状态
+- Agent 与工作流的关联：agents 表无 projectId/workflowId 外键。WorkflowRunner 在执行任务时，从 DB 查找可用 agent（status=idle），将其 id 写入 task.agentId。E2E 测试通过 API 预先创建 agent，runner 自动选取。
 
 ---
 
@@ -267,7 +328,10 @@ useEffect 中设置 setInterval（每 3 秒）：
 
 - 应用运行在 `localhost:3000`
 - 环境变量 `ANTHROPIC_API_KEY` 已配置
-- 测试超时设置为 180s（LLM 调用耗时较长）
+- 全流程测试的 test timeout 设置为 180s（LLM 调用耗时较长）
+  - 其中工作流轮询最多等待 120s
+  - 剩余 60s 用于页面导航、创建项目、验证 UI 等步骤（绰绰有余）
+- 文档页面测试使用默认 30s timeout
 
 ### 4.4 测试辅助
 
@@ -281,11 +345,13 @@ useEffect 中设置 setInterval（每 3 秒）：
 
 | 操作 | 文件 | 说明 |
 |------|------|------|
-| 新增 | `src/app/docs/page.tsx` | 中文使用文档页面 |
+| 新增 | `src/app/docs/page.tsx` | 中文使用文档页面（Server Component） |
+| 新增 | `src/components/docs/faq-accordion.tsx` | FAQ 折叠交互组件（Client Component） |
 | 新增 | `src/lib/orchestrator/runner.ts` | 工作流运行器 |
+| 新增 | `src/app/api/projects/[id]/artifacts/route.ts` | 产出物查询 API |
 | 修改 | `src/components/common/header.tsx` | 添加"使用文档"导航链接 |
-| 修改 | `src/lib/agents/worker.ts` | 集成 LLM 调用 |
-| 修改 | `src/app/api/workflows/[id]/run/route.ts` | 启动 WorkflowRunner |
+| 修改 | `src/lib/agents/worker.ts` | 集成 LLM 调用（直接实例化 AnthropicProvider） |
+| 修改 | `src/app/api/workflows/[id]/run/route.ts` | 启动 WorkflowRunner，含 .catch() 错误处理 |
 | 修改 | `src/app/project/[id]/page.tsx` | 添加状态轮询和数据刷新 |
 | 修改 | `e2e/app.spec.ts` | 追加文档页面 + 全流程 E2E 测试 |
 
@@ -298,4 +364,6 @@ useEffect 中设置 setInterval（每 3 秒）：
 | LLM 调用耗时长导致 E2E 测试超时 | 设置 180s 超时，使用简短的 system prompt |
 | LLM 响应不确定性 | 测试只验证产出物存在，不验证具体内容 |
 | API Key 未配置导致测试失败 | 测试前检查环境变量，跳过或报错提示 |
-| Worker 子进程异常退出 | Runner 中添加错误处理，标记 run 为 failed |
+| Worker 子进程异常退出 | Runner 中 try/catch 包裹，标记 run 为 failed |
+| 服务器重启丢失运行中工作流 | 已知限制，后续可通过 workflowEvents 事件溯源恢复 |
+| Worker 路径在 Next.js 打包后失效 | 在 next.config.ts serverExternalPackages 中排除 |
