@@ -10,10 +10,13 @@ const path = require("path");
  * @returns {import("child_process").ChildProcess}
  */
 function spawnWorker(workerPathOverride, env) {
-  const workerPath = workerPathOverride ?? path.join(__dirname, "worker.js");
+  const workerPath = workerPathOverride ?? path.join(process.cwd(), "src/lib/agents/worker.ts");
+  // Use tsx to execute TypeScript worker files directly
+  const tsxPath = path.join(process.cwd(), "node_modules/.bin/tsx");
   return fork(workerPath, [], {
     stdio: ["pipe", "pipe", "pipe", "ipc"],
     env,
+    execPath: tsxPath,
   });
 }
 

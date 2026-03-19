@@ -1,4 +1,5 @@
 import { ChildProcess } from "child_process";
+import path from "path";
 import { EventEmitter } from "events";
 import { AgentIPCMessage, AgentConfig } from "./types";
 
@@ -12,8 +13,9 @@ export class AgentRuntime extends EventEmitter {
   private agents = new Map<string, ManagedAgent>();
 
   spawn(config: AgentConfig): string {
+    const spawnerPath = path.join(process.cwd(), "src/lib/agents/spawner.js");
     // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { spawnWorker } = require(/* turbopackIgnore: true */ "./spawner") as { spawnWorker: (p: string | undefined, env: NodeJS.ProcessEnv) => ChildProcess };
+    const { spawnWorker } = require(/* turbopackIgnore: true */ spawnerPath) as { spawnWorker: (p: string | undefined, env: NodeJS.ProcessEnv) => ChildProcess };
     const child = spawnWorker(process.env.AGENT_WORKER_PATH, { ...process.env, AGENT_CONFIG: JSON.stringify(config) });
 
     const managed: ManagedAgent = { config, process: child, status: "idle" };

@@ -265,19 +265,19 @@ test.describe("Documentation Page", () => {
 
   test("shows all 7 steps in guide section", async ({ page }) => {
     await page.goto("/docs");
-    await expect(page.getByText("创建项目")).toBeVisible();
-    await expect(page.getByText("进入项目")).toBeVisible();
-    await expect(page.getByText("了解工作流阶段")).toBeVisible();
-    await expect(page.getByText("查看画布")).toBeVisible();
-    await expect(page.getByText("管理 Agent")).toBeVisible();
-    await expect(page.getByText("运行工作流")).toBeVisible();
-    await expect(page.getByText("查看产出物")).toBeVisible();
+    await expect(page.locator("#guide").getByText("创建项目", { exact: true })).toBeVisible();
+    await expect(page.locator("#guide").getByText("进入项目", { exact: true })).toBeVisible();
+    await expect(page.locator("#guide").getByText("了解工作流阶段", { exact: true })).toBeVisible();
+    await expect(page.locator("#guide").getByText("查看画布", { exact: true })).toBeVisible();
+    await expect(page.locator("#guide").getByText("管理 Agent", { exact: true })).toBeVisible();
+    await expect(page.locator("#guide").getByText("运行工作流", { exact: true })).toBeVisible();
+    await expect(page.locator("#guide").getByText("查看产出物", { exact: true })).toBeVisible();
   });
 
   test("shows UI introduction section", async ({ page }) => {
     await page.goto("/docs");
-    await expect(page.locator("#ui").getByText("首页")).toBeVisible();
-    await expect(page.locator("#ui").getByText("项目详情页")).toBeVisible();
+    await expect(page.locator("#ui").getByRole("heading", { name: "首页" })).toBeVisible();
+    await expect(page.locator("#ui").getByRole("heading", { name: "项目详情页" })).toBeVisible();
   });
 
   test("FAQ accordion expands and collapses", async ({ page }) => {
