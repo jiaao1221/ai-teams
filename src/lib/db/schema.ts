@@ -4,7 +4,7 @@ export const projects = sqliteTable("projects", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
   description: text("description").notNull().default(""),
-  phase: text("phase", { enum: ["brainstorming", "planning", "implementing", "finishing"] }).notNull().default("brainstorming"),
+  phase: text("phase", { enum: ["discovery", "brainstorming", "planning", "detailed_design", "implementing", "security_audit", "finishing", "delivery", "operations", "iteration"] }).notNull().default("brainstorming"),
   workflowId: text("workflow_id"),
   sandboxId: text("sandbox_id"),
   config: text("config", { mode: "json" }).notNull().default("{}"),
@@ -83,12 +83,15 @@ export const gates = sqliteTable("gates", {
   status: text("status", { enum: ["pending", "passed", "failed", "waiting_human"] }).notNull().default("pending"),
   fromPhase: text("from_phase").notNull(),
   toPhase: text("to_phase").notNull(),
+  retryState: text("retry_state"),
 });
 
 export const workflowRuns = sqliteTable("workflow_runs", {
   id: text("id").primaryKey(),
   projectId: text("project_id").notNull().references(() => projects.id),
   workflowId: text("workflow_id").notNull().references(() => workflows.id),
+  parentRunId: text("parent_run_id"),
+  label: text("label"),
   status: text("status", { enum: ["running", "paused", "completed", "failed"] }).notNull().default("running"),
   startedAt: text("started_at").notNull(),
   completedAt: text("completed_at"),

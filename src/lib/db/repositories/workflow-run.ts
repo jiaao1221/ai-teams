@@ -42,4 +42,17 @@ export class WorkflowRunRepository {
     this.db.update(workflowRuns).set({ status }).where(eq(workflowRuns.id, id)).run();
     return this.findById(id)!;
   }
+
+  findByParent(parentRunId: string) {
+    return this.db.select().from(workflowRuns).where(eq(workflowRuns.parentRunId, parentRunId)).all();
+  }
+
+  setParent(id: string, parentRunId: string, label: string) {
+    this.db.update(workflowRuns).set({ parentRunId, label }).where(eq(workflowRuns.id, id)).run();
+    return this.findById(id)!;
+  }
+
+  deleteByWorkflow(workflowId: string) {
+    this.db.delete(workflowRuns).where(eq(workflowRuns.workflowId, workflowId)).run();
+  }
 }

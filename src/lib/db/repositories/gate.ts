@@ -47,4 +47,13 @@ export class GateRepository {
     this.db.update(gates).set({ conditions }).where(eq(gates.id, id)).run();
     return this.findById(id)!;
   }
+
+  updateRetryState(id: string, retryState: string) {
+    this.db.update(gates).set({ retryState }).where(eq(gates.id, id)).run();
+    return this.findById(id)!;
+  }
+
+  deleteByWorkflow(workflowId: string) {
+    this.db.delete(gates).where(eq(gates.workflowId, workflowId)).run();
+  }
 }
