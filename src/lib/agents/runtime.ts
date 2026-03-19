@@ -2,6 +2,7 @@ import { ChildProcess } from "child_process";
 import path from "path";
 import { EventEmitter } from "events";
 import { AgentIPCMessage, AgentConfig } from "./types";
+import { MessageRouter } from "./message-router";
 
 interface ManagedAgent {
   config: AgentConfig;
@@ -11,9 +12,21 @@ interface ManagedAgent {
 
 export class AgentRuntime extends EventEmitter {
   private agents = new Map<string, ManagedAgent>();
+  private messageRouter = new MessageRouter();
+
+  getMessageRouter(): MessageRouter { return this.messageRouter; }
 
   spawn(config: AgentConfig): string {
-    const spawnerPath = path.join(process.cwd(), "src/lib/agents/spawner.js");
+    // Try multiple paths to find spawner.js — handles both dev and standalone modes
+    const candidates = [
+      path.join(process.cwd(), "src/lib/agents/spawner.js"),
+      path.resolve(process.cwd(), "../src/lib/agents/spawner.js"),
+      path.resolve(process.cwd(), "../../src/lib/agents/spawner.js"),
+    ];
+    let spawnerPath = candidates[0];
+    for (const c of candidates) {
+      try { require("fs").accessSync(c); spawnerPath = c; break; } catch {}
+    }
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { spawnWorker } = require(/* turbopackIgnore: true */ spawnerPath) as { spawnWorker: (p: string | undefined, env: NodeJS.ProcessEnv) => ChildProcess };
     const child = spawnWorker(process.env.AGENT_WORKER_PATH, { ...process.env, AGENT_CONFIG: JSON.stringify(config) });
@@ -28,7 +41,22 @@ export class AgentRuntime extends EventEmitter {
       }
     });
 
+    child.stderr?.on("data", (data: Buffer) => {
+      console.error(`[Agent ${config.id} stderr]`, data.toString());
+    });
+
+    child.stdout?.on("data", (data: Buffer) => {
+      console.log(`[Agent ${config.id} stdout]`, data.toString());
+    });
+
+    child.on("error", (err) => {
+      console.error(`[Agent ${config.id} error]`, err.message);
+      managed.status = "error";
+      this.emit("error", config.id, err);
+    });
+
     child.on("exit", (code) => {
+      console.log(`[Agent ${config.id}] exited with code ${code}`);
       managed.status = "error";
       managed.process = null;
       this.emit("exit", config.id, code);
