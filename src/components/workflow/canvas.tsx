@@ -5,9 +5,22 @@ import "@xyflow/react/dist/style.css";
 import { PhaseNode } from "./nodes/phase-node";
 import { GateNode } from "./nodes/gate-node";
 
+const PHASE_LABELS: Record<string, string> = {
+  discovery: "产品发现",
+  brainstorming: "需求规格",
+  planning: "架构设计",
+  detailed_design: "详细设计",
+  implementing: "开发",
+  security_audit: "安全审计",
+  finishing: "集成验证",
+  delivery: "交付部署",
+  operations: "持续运营",
+  iteration: "版本迭代",
+};
+
 interface Props { currentPhase: string; }
 
-const PHASES = ["brainstorming", "planning", "implementing", "finishing"];
+const PHASES = ["discovery", "brainstorming", "planning", "detailed_design", "implementing", "security_audit", "finishing", "delivery", "operations", "iteration"];
 
 export function WorkflowCanvas({ currentPhase }: Props) {
   const nodeTypes = useMemo(() => ({ phase: PhaseNode, gate: GateNode }), []);
@@ -15,22 +28,26 @@ export function WorkflowCanvas({ currentPhase }: Props) {
 
   const nodes: Node[] = useMemo(() => {
     const result: Node[] = [];
-    let y = 50;
+    let y = 60;
     PHASES.forEach((phase, i) => {
       result.push({
-        id: `phase-${phase}`, type: "phase", position: { x: 200, y },
+        id: `phase-${phase}`, type: "phase", position: { x: 220, y },
         data: {
-          label: phase.charAt(0).toUpperCase() + phase.slice(1), phase,
+          label: PHASE_LABELS[phase] || phase,
+          phase,
           status: i < currentIdx ? "completed" : i === currentIdx ? "active" : "pending",
         },
       });
-      y += 80;
+      y += 100;
       if (i < PHASES.length - 1) {
         result.push({
-          id: `gate-${phase}`, type: "gate", position: { x: 210, y },
-          data: { label: `${phase} → ${PHASES[i + 1]}`, status: i < currentIdx ? "passed" : "pending" },
+          id: `gate-${phase}`, type: "gate", position: { x: 235, y },
+          data: {
+            label: `${PHASE_LABELS[phase]} → ${PHASE_LABELS[PHASES[i + 1]]}`,
+            status: i < currentIdx ? "passed" : "pending",
+          },
         });
-        y += 60;
+        y += 70;
       }
     });
     return result;
@@ -40,19 +57,40 @@ export function WorkflowCanvas({ currentPhase }: Props) {
     const result: Edge[] = [];
     PHASES.forEach((phase, i) => {
       if (i < PHASES.length - 1) {
+        const passed = i < currentIdx;
         result.push(
-          { id: `e-${phase}-gate`, source: `phase-${phase}`, target: `gate-${phase}`, type: "smoothstep" },
-          { id: `e-gate-${PHASES[i + 1]}`, source: `gate-${phase}`, target: `phase-${PHASES[i + 1]}`, type: "smoothstep" },
+          {
+            id: `e-${phase}-gate`, source: `phase-${phase}`, target: `gate-${phase}`,
+            type: "smoothstep",
+            style: { stroke: passed ? 'var(--success)' : 'var(--surface-4)', strokeWidth: 2 },
+            animated: i === currentIdx,
+          },
+          {
+            id: `e-gate-${PHASES[i + 1]}`, source: `gate-${phase}`, target: `phase-${PHASES[i + 1]}`,
+            type: "smoothstep",
+            style: { stroke: passed ? 'var(--success)' : 'var(--surface-4)', strokeWidth: 2 },
+            animated: i === currentIdx,
+          },
         );
       }
     });
     return result;
-  }, []);
+  }, [currentIdx]);
 
   return (
-    <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} fitView className="bg-slate-900">
-      <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="#1e293b" />
-      <Controls className="!bg-slate-800 !border-slate-700" />
+    <ReactFlow
+      nodes={nodes}
+      edges={edges}
+      nodeTypes={nodeTypes}
+      fitView
+      proOptions={{ hideAttribution: true }}
+      style={{ background: 'var(--surface-1)' }}
+    >
+      <Background variant={BackgroundVariant.Dots} gap={24} size={1} color="var(--surface-3)" />
+      <Controls
+        className="!border-0 !shadow-none"
+        style={{ background: 'var(--surface-2)', borderRadius: 'var(--radius-sm)' }}
+      />
     </ReactFlow>
   );
 }

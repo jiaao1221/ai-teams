@@ -1,48 +1,104 @@
 "use client";
 
 const PHASES = [
-  { key: "brainstorming", label: "Brainstorming", icon: "💡" },
-  { key: "planning", label: "Planning", icon: "📋" },
-  { key: "implementing", label: "Implementing", icon: "⚙️" },
-  { key: "finishing", label: "Finishing", icon: "✅" },
+  { key: "discovery", label: "产品发现", icon: "🔍" },
+  { key: "brainstorming", label: "需求规格", icon: "📝" },
+  { key: "planning", label: "架构设计", icon: "🏗️" },
+  { key: "detailed_design", label: "详细设计", icon: "📐" },
+  { key: "implementing", label: "开发", icon: "⚙️" },
+  { key: "security_audit", label: "安全审计", icon: "🔒" },
+  { key: "finishing", label: "集成验证", icon: "🧪" },
+  { key: "delivery", label: "交付部署", icon: "🚀" },
+  { key: "operations", label: "持续运营", icon: "📊" },
+  { key: "iteration", label: "版本迭代", icon: "🔄" },
 ];
+
+interface Artifact { id: string; type: string; name: string; content?: string; createdAt: string; }
+interface Gate { name: string; status: string; }
 
 interface Props {
   currentPhase: string;
-  gates: Array<{ name: string; status: string }>;
-  artifacts: Array<{ name: string; type: string }>;
+  gates: Gate[];
+  artifacts: Artifact[];
+  onArtifactClick?: (artifact: Artifact) => void;
 }
 
-export function PhaseSidebar({ currentPhase, gates, artifacts }: Props) {
+export function PhaseSidebar({ currentPhase, gates, artifacts, onArtifactClick }: Props) {
+  const currentIdx = PHASES.findIndex(ph => ph.key === currentPhase);
+
   return (
-    <div className="w-52 bg-slate-950 border-r border-slate-800 p-3 overflow-y-auto">
-      <div className="text-xs uppercase text-slate-500 tracking-wider mb-2">Phases</div>
-      {PHASES.map(p => {
-        const idx = PHASES.findIndex(ph => ph.key === p.key);
-        const currentIdx = PHASES.findIndex(ph => ph.key === currentPhase);
-        const isCurrent = p.key === currentPhase;
-        const isDone = idx < currentIdx;
-        return (
-          <div key={p.key} className={`mb-1 px-2 py-2 rounded text-xs ${
-            isCurrent ? "bg-blue-950 border-l-2 border-blue-500 text-blue-300" :
-            isDone ? "text-green-400" : "text-slate-600"
-          }`}>
-            {isDone ? "✅" : isCurrent ? "🔄" : "⏳"} {p.label}
-          </div>
-        );
-      })}
-      <div className="text-xs uppercase text-slate-500 tracking-wider mt-4 mb-2">Gates</div>
-      {gates.map((g, i) => (
-        <div key={i} className="text-xs text-slate-400 bg-slate-900 rounded px-2 py-1 mb-1">
-          {g.status === "passed" ? "✅" : g.status === "waiting_human" ? "⏳" : "🔄"} {g.name}
-        </div>
-      ))}
-      <div className="text-xs uppercase text-slate-500 tracking-wider mt-4 mb-2">Artifacts</div>
-      {artifacts.map((a, i) => (
-        <div key={i} className="text-xs text-slate-400 py-1 cursor-pointer hover:text-white">
-          {a.type === "code" ? "💻" : "📄"} {a.name}
-        </div>
-      ))}
+    <div
+      className="w-56 p-4 overflow-y-auto shrink-0"
+      style={{ background: 'var(--surface-0)', borderRight: '1px solid var(--border)' }}
+    >
+      {/* Phases */}
+      <div className="text-[10px] uppercase tracking-widest font-medium mb-3" style={{ color: 'var(--text-muted)' }}>
+        阶段
+      </div>
+      <div className="space-y-1 mb-6">
+        {PHASES.map((p, idx) => {
+          const isCurrent = p.key === currentPhase;
+          const isDone = idx < currentIdx;
+          return (
+            <div
+              key={p.key}
+              className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs transition-all"
+              style={{
+                background: isCurrent ? 'var(--accent-glow)' : 'transparent',
+                borderLeft: isCurrent ? '2px solid var(--accent)' : '2px solid transparent',
+                color: isCurrent ? 'var(--accent)' : isDone ? 'var(--success)' : 'var(--text-muted)',
+              }}
+            >
+              <span style={{ fontSize: 14 }}>{isDone ? "✓" : p.icon}</span>
+              <span className="font-medium">{p.label}</span>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Gates */}
+      <div className="text-[10px] uppercase tracking-widest font-medium mb-3" style={{ color: 'var(--text-muted)' }}>
+        门禁
+      </div>
+      <div className="space-y-1 mb-6">
+        {gates.length === 0 ? (
+          <p className="text-[11px] px-3" style={{ color: 'var(--text-muted)' }}>自动通过</p>
+        ) : (
+          gates.map((g, i) => {
+            const gateColor = g.status === "passed" ? 'var(--success)' : g.status === "waiting_human" ? 'var(--warning)' : 'var(--text-muted)';
+            return (
+              <div key={i} className="flex items-center gap-2 px-3 py-1.5 rounded text-[11px]" style={{ color: gateColor }}>
+                <span>{g.status === "passed" ? "✓" : g.status === "waiting_human" ? "⏳" : "○"}</span>
+                <span>{g.name}</span>
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      {/* Artifacts */}
+      <div className="text-[10px] uppercase tracking-widest font-medium mb-3" style={{ color: 'var(--text-muted)' }}>
+        产出物
+      </div>
+      <div className="space-y-1">
+        {artifacts.length === 0 ? (
+          <p className="text-[11px] px-3" style={{ color: 'var(--text-muted)' }}>暂无产出物</p>
+        ) : (
+          artifacts.map((a, i) => (
+            <button
+              key={i}
+              onClick={() => onArtifactClick?.(a)}
+              className="w-full text-left flex items-center gap-2 px-3 py-1.5 rounded text-[11px] transition-colors"
+              style={{ color: 'var(--text-secondary)' }}
+              onMouseEnter={e => { e.currentTarget.style.color = 'var(--accent)'; e.currentTarget.style.background = 'var(--surface-2)'; }}
+              onMouseLeave={e => { e.currentTarget.style.color = 'var(--text-secondary)'; e.currentTarget.style.background = 'transparent'; }}
+            >
+              <span>{a.type === "code" ? "💻" : a.type === "spec" ? "📝" : a.type === "plan" ? "📋" : a.type === "review" ? "🔍" : a.type === "test" ? "🧪" : "📄"}</span>
+              <span className="truncate">{a.name}</span>
+            </button>
+          ))
+        )}
+      </div>
     </div>
   );
 }
