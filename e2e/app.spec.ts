@@ -241,3 +241,150 @@ test.describe("Static Assets", () => {
     await expect(input).toHaveValue("hydration test");
   });
 });
+
+// ============================================================
+// 5. 文档页面
+// ============================================================
+
+test.describe("Documentation Page", () => {
+  test("header shows docs link and navigates to /docs", async ({ page }) => {
+    await page.goto("/");
+    const docsLink = page.getByRole("link", { name: "使用文档" });
+    await expect(docsLink).toBeVisible();
+    await docsLink.click();
+    await page.waitForURL("/docs");
+    await expect(page.getByRole("heading", { name: "使用文档" })).toBeVisible();
+  });
+
+  test("renders all three sections with anchor nav", async ({ page }) => {
+    await page.goto("/docs");
+    await expect(page.getByRole("link", { name: "端到端使用流程" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "界面功能介绍" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "常见问题" })).toBeVisible();
+  });
+
+  test("shows all 7 steps in guide section", async ({ page }) => {
+    await page.goto("/docs");
+    await expect(page.getByText("创建项目")).toBeVisible();
+    await expect(page.getByText("进入项目")).toBeVisible();
+    await expect(page.getByText("了解工作流阶段")).toBeVisible();
+    await expect(page.getByText("查看画布")).toBeVisible();
+    await expect(page.getByText("管理 Agent")).toBeVisible();
+    await expect(page.getByText("运行工作流")).toBeVisible();
+    await expect(page.getByText("查看产出物")).toBeVisible();
+  });
+
+  test("shows UI introduction section", async ({ page }) => {
+    await page.goto("/docs");
+    await expect(page.locator("#ui").getByText("首页")).toBeVisible();
+    await expect(page.locator("#ui").getByText("项目详情页")).toBeVisible();
+  });
+
+  test("FAQ accordion expands and collapses", async ({ page }) => {
+    await page.goto("/docs");
+    const question = page.getByText("如何配置 API 密钥？");
+    await expect(question).toBeVisible();
+
+    await question.click();
+    await expect(page.getByText("点击页面右上角的「API Keys」按钮")).toBeVisible();
+
+    await question.click();
+    await expect(page.getByText("点击页面右上角的「API Keys」按钮")).not.toBeVisible();
+  });
+});
+
+// ============================================================
+// 6. 端到端全流程验证
+// ============================================================
+
+test.describe("End-to-End Workflow", () => {
+  test("full workflow: create project, run workflow, verify artifacts", async ({ page, request }) => {
+    test.setTimeout(180000);
+
+    // 1. 创建项目
+    await page.goto("/");
+    const projectName = `E2E Full Flow ${Date.now()}`;
+    await page.getByPlaceholder("New project name...").fill(projectName);
+    await page.getByRole("button", { name: "Create" }).click();
+    await expect(page.getByText(projectName)).toBeVisible({ timeout: 5000 });
+
+    // 2. 进入项目详情页
+    await page.getByText(projectName).click();
+    await page.waitForURL(/\/project\//);
+    await expect(page.getByText("Loading...")).not.toBeVisible({ timeout: 10000 });
+
+    // 3. 验证三栏布局
+    await expect(page.getByText("Phases")).toBeVisible();
+    await expect(page.getByText("Agents")).toBeVisible();
+    await expect(page.locator(".react-flow")).toBeVisible({ timeout: 10000 });
+
+    // 4. 获取 projectId 和 workflowId
+    const url = page.url();
+    const projectId = url.split("/project/")[1];
+
+    const projectRes = await request.get(`/api/projects/${projectId}`);
+    const projectData = await projectRes.json();
+    const workflowId = projectData.workflowId;
+
+    // 5. 通过 API 创建 Agent
+    const agentRes = await request.post("/api/agents", {
+      data: {
+        name: "E2E Test Agent",
+        role: "developer",
+        systemPrompt: "You are a helpful AI assistant. Keep responses concise (under 200 words).",
+        llmConfig: {
+          provider: "anthropic",
+          model: "claude-sonnet-4-6",
+          temperature: 0.7,
+          maxTokens: 1024,
+        },
+        tools: [],
+      },
+    });
+    expect(agentRes.status()).toBe(201);
+
+    // 6. 触发工作流运行
+    expect(workflowId).toBeTruthy();
+    const runRes = await request.post(`/api/workflows/${workflowId}/run`);
+    expect(runRes.status()).toBe(201);
+    const runData = await runRes.json();
+    expect(runData.status).toBe("running");
+
+    // 7. 轮询等待工作流完成（最多 120s）
+    let workflowCompleted = false;
+    const startTime = Date.now();
+    while (Date.now() - startTime < 120000) {
+      const statusRes = await request.get(`/api/workflows/${workflowId}`);
+      if (statusRes.ok()) {
+        const wf = await statusRes.json();
+        if (wf.status === "completed") {
+          workflowCompleted = true;
+          break;
+        }
+        if (wf.status === "failed") {
+          throw new Error("Workflow failed");
+        }
+      }
+      await page.waitForTimeout(3000);
+    }
+    expect(workflowCompleted).toBe(true);
+
+    // 8. 验证产出物生成
+    const artifactsRes = await request.get(`/api/projects/${projectId}/artifacts`);
+    expect(artifactsRes.status()).toBe(200);
+    const artifacts = await artifactsRes.json();
+    expect(artifacts.length).toBeGreaterThanOrEqual(1);
+
+    const specArtifact = artifacts.find((a: { type: string }) => a.type === "spec");
+    expect(specArtifact).toBeTruthy();
+
+    // 9. 验证项目阶段已推进
+    const updatedProjectRes = await request.get(`/api/projects/${projectId}`);
+    const updatedProject = await updatedProjectRes.json();
+    expect(updatedProject.phase).not.toBe("brainstorming");
+
+    // 10. 回到首页验证项目状态
+    await page.goto("/");
+    await expect(page.getByText(projectName)).toBeVisible({ timeout: 5000 });
+  });
+});
