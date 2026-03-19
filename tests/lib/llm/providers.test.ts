@@ -18,3 +18,12 @@ describe("AnthropicProvider", () => {
     expect(formatted.messages[0].role).toBe("user");
   });
 });
+
+import { OpenAIProvider } from "@/lib/llm/openai";
+
+describe("OpenAIProvider", () => {
+  it("has correct name", () => {
+    const provider = new OpenAIProvider("fake-key");
+    expect(provider.name).toBe("openai");
+  });
+});
