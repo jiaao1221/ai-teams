@@ -40,7 +40,7 @@ export class ArtifactRepository {
     return this.db.select().from(artifacts).where(eq(artifacts.projectId, projectId)).all();
   }
 
-  findByProjectAndType(projectId: string, type: string) {
+  findByProjectAndType(projectId: string, type: "spec" | "plan" | "code" | "test" | "review" | "report") {
     return this.db.select().from(artifacts)
       .where(and(eq(artifacts.projectId, projectId), eq(artifacts.type, type))).all();
   }

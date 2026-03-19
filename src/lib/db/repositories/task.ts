@@ -48,7 +48,7 @@ export class TaskRepository {
     });
   }
 
-  updateStatus(id: string, status: string) {
+  updateStatus(id: string, status: "pending" | "running" | "completed" | "failed" | "reviewing") {
     this.db.update(tasks).set({ status }).where(eq(tasks.id, id)).run();
     return this.findById(id)!;
   }

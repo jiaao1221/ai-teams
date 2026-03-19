@@ -36,7 +36,7 @@ export class AgentRepository {
     return this.db.select().from(agents).all();
   }
 
-  updateStatus(id: string, status: string, processId?: number | null) {
+  updateStatus(id: string, status: "idle" | "running" | "waiting" | "error", processId?: number | null) {
     this.db.update(agents)
       .set({ status, processId: processId ?? null })
       .where(eq(agents.id, id)).run();
