@@ -1,0 +1,65 @@
+import { fork, ChildProcess } from "child_process";
+import path from "path";
+import { EventEmitter } from "events";
+import { AgentIPCMessage, AgentConfig } from "./types";
+
+interface ManagedAgent {
+  config: AgentConfig;
+  process: ChildProcess | null;
+  status: "idle" | "running" | "waiting" | "error";
+}
+
+export class AgentRuntime extends EventEmitter {
+  private agents = new Map<string, ManagedAgent>();
+
+  spawn(config: AgentConfig): string {
+    const workerPath = path.join(__dirname, "worker.js");
+    const child = fork(workerPath, [], {
+      stdio: ["pipe", "pipe", "pipe", "ipc"],
+      env: { ...process.env, AGENT_CONFIG: JSON.stringify(config) },
+    });
+
+    const managed: ManagedAgent = { config, process: child, status: "idle" };
+
+    child.on("message", (msg: AgentIPCMessage) => {
+      this.emit("message", config.id, msg);
+      if (msg.type === "status_update") {
+        managed.status = (msg.payload.status as any) || "idle";
+        this.emit("status", config.id, managed.status);
+      }
+    });
+
+    child.on("exit", (code) => {
+      managed.status = "error";
+      managed.process = null;
+      this.emit("exit", config.id, code);
+    });
+
+    this.agents.set(config.id, managed);
+    return config.id;
+  }
+
+  send(agentId: string, message: AgentIPCMessage): boolean {
+    const agent = this.agents.get(agentId);
+    if (!agent?.process?.connected) return false;
+    agent.process.send(message);
+    return true;
+  }
+
+  kill(agentId: string): boolean {
+    const agent = this.agents.get(agentId);
+    if (!agent?.process) return false;
+    agent.process.kill();
+    agent.process = null;
+    agent.status = "idle";
+    return true;
+  }
+
+  getStatus(agentId: string): string | undefined {
+    return this.agents.get(agentId)?.status;
+  }
+
+  getAll(): Array<{ id: string; status: string }> {
+    return Array.from(this.agents.entries()).map(([id, a]) => ({ id, status: a.status }));
+  }
+}

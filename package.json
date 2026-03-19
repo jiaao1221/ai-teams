@@ -12,6 +12,7 @@
     "@anthropic-ai/sdk": "^0.80.0",
     "@google/generative-ai": "^0.24.1",
     "better-sqlite3": "^12.8.0",
+    "dockerode": "^4.0.9",
     "drizzle-orm": "^0.45.1",
     "next": "16.2.0",
     "openai": "^6.32.0",
@@ -22,6 +23,7 @@
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
     "@types/better-sqlite3": "^7.6.13",
+    "@types/dockerode": "^4.0.1",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
