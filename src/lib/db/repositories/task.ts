@@ -56,4 +56,8 @@ export class TaskRepository {
   delete(id: string) {
     this.db.delete(tasks).where(eq(tasks.id, id)).run();
   }
+
+  deleteByWorkflow(workflowId: string) {
+    this.db.delete(tasks).where(eq(tasks.workflowId, workflowId)).run();
+  }
 }

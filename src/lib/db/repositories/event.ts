@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, and, gt } from "drizzle-orm";
 import { v4 as uuid } from "uuid";
 import { DB } from "../index";
 import { workflowEvents } from "../schema";
@@ -36,5 +36,24 @@ export class EventRepository {
 
   findByWorkflow(workflowId: string) {
     return this.db.select().from(workflowEvents).where(eq(workflowEvents.workflowId, workflowId)).all();
+  }
+
+  findByWorkflowAfter(workflowId: string, afterId: string) {
+    const afterEvent = this.findById(afterId);
+    if (!afterEvent) return this.findByWorkflow(workflowId);
+    return this.db
+      .select()
+      .from(workflowEvents)
+      .where(
+        and(
+          eq(workflowEvents.workflowId, workflowId),
+          gt(workflowEvents.timestamp, afterEvent.timestamp)
+        )
+      )
+      .all();
+  }
+
+  deleteByWorkflow(workflowId: string) {
+    this.db.delete(workflowEvents).where(eq(workflowEvents.workflowId, workflowId)).run();
   }
 }

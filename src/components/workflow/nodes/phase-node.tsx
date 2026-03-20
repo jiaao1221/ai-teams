@@ -4,7 +4,7 @@ import { Handle, Position } from "@xyflow/react";
 interface PhaseNodeData {
   label: string;
   phase: string;
-  status: "pending" | "active" | "completed";
+  status: "pending" | "active" | "completed" | "paused";
 }
 
 export function PhaseNode({ data }: { data: PhaseNodeData }) {
@@ -12,6 +12,7 @@ export function PhaseNode({ data }: { data: PhaseNodeData }) {
     pending: "border-slate-600 bg-slate-800",
     active: "border-blue-500 bg-blue-950 shadow-lg shadow-blue-500/20",
     completed: "border-green-600 bg-green-950 opacity-70",
+    paused: "border-yellow-500 bg-yellow-950 shadow-lg shadow-yellow-500/20",
   };
   return (
     <div className={`px-4 py-3 rounded-lg border-2 min-w-[120px] text-center ${colors[data.status]}`}>

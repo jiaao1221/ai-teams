@@ -58,6 +58,10 @@ export class ArtifactRepository {
     this.db.delete(artifacts).where(eq(artifacts.id, id)).run();
   }
 
+  deleteByProject(projectId: string) {
+    this.db.delete(artifacts).where(eq(artifacts.projectId, projectId)).run();
+  }
+
   findLatestByProjectAndType(projectId: string, type: "spec" | "plan" | "code" | "test" | "review" | "report") {
     return this.db.select().from(artifacts)
       .where(and(eq(artifacts.projectId, projectId), eq(artifacts.type, type)))

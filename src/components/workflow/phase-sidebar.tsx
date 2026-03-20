@@ -14,16 +14,17 @@ const PHASES = [
 ];
 
 interface Artifact { id: string; type: string; name: string; content?: string; createdAt: string; }
-interface Gate { name: string; status: string; }
+interface Gate { id?: string; name: string; status: string; fromPhase?: string; toPhase?: string; evalResult?: unknown; }
 
 interface Props {
   currentPhase: string;
   gates: Gate[];
   artifacts: Artifact[];
   onArtifactClick?: (artifact: Artifact) => void;
+  onGateClick?: (gate: Gate) => void;
 }
 
-export function PhaseSidebar({ currentPhase, gates, artifacts, onArtifactClick }: Props) {
+export function PhaseSidebar({ currentPhase, gates, artifacts, onArtifactClick, onGateClick }: Props) {
   const currentIdx = PHASES.findIndex(ph => ph.key === currentPhase);
 
   return (
@@ -66,10 +67,19 @@ export function PhaseSidebar({ currentPhase, gates, artifacts, onArtifactClick }
         ) : (
           gates.map((g, i) => {
             const gateColor = g.status === "passed" ? 'var(--success)' : g.status === "waiting_human" ? 'var(--warning)' : 'var(--text-muted)';
+            const isClickable = g.status === "waiting_human" && onGateClick;
             return (
-              <div key={i} className="flex items-center gap-2 px-3 py-1.5 rounded text-[11px]" style={{ color: gateColor }}>
+              <div
+                key={i}
+                className={`flex items-center gap-2 px-3 py-1.5 rounded text-[11px] ${isClickable ? "cursor-pointer" : ""}`}
+                style={{ color: gateColor }}
+                onClick={isClickable ? () => onGateClick(g) : undefined}
+                onMouseEnter={isClickable ? (e) => { e.currentTarget.style.background = 'var(--surface-2)'; } : undefined}
+                onMouseLeave={isClickable ? (e) => { e.currentTarget.style.background = 'transparent'; } : undefined}
+              >
                 <span>{g.status === "passed" ? "✓" : g.status === "waiting_human" ? "⏳" : "○"}</span>
                 <span>{g.name}</span>
+                {isClickable && <span className="ml-auto text-[10px]">点击审批</span>}
               </div>
             );
           })

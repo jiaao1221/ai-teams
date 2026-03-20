@@ -18,11 +18,25 @@ const PHASE_LABELS: Record<string, string> = {
   iteration: "版本迭代",
 };
 
-interface Props { currentPhase: string; }
+interface GateData {
+  id?: string;
+  name: string;
+  status: string;
+  fromPhase?: string;
+  toPhase?: string;
+  evalResult?: unknown;
+}
+
+interface Props {
+  currentPhase: string;
+  workflowStatus?: string;
+  gates?: GateData[];
+  onGateClick?: (gate: GateData) => void;
+}
 
 const PHASES = ["discovery", "brainstorming", "planning", "detailed_design", "implementing", "security_audit", "finishing", "delivery", "operations", "iteration"];
 
-export function WorkflowCanvas({ currentPhase }: Props) {
+export function WorkflowCanvas({ currentPhase, workflowStatus, gates = [], onGateClick }: Props) {
   const nodeTypes = useMemo(() => ({ phase: PhaseNode, gate: GateNode }), []);
   const currentIdx = PHASES.indexOf(currentPhase);
 
@@ -30,28 +44,41 @@ export function WorkflowCanvas({ currentPhase }: Props) {
     const result: Node[] = [];
     let y = 60;
     PHASES.forEach((phase, i) => {
+      let phaseStatus: string;
+      if (i < currentIdx) phaseStatus = "completed";
+      else if (i === currentIdx) phaseStatus = workflowStatus === "paused" ? "paused" : "active";
+      else phaseStatus = "pending";
+
       result.push({
         id: `phase-${phase}`, type: "phase", position: { x: 220, y },
         data: {
           label: PHASE_LABELS[phase] || phase,
           phase,
-          status: i < currentIdx ? "completed" : i === currentIdx ? "active" : "pending",
+          status: phaseStatus,
         },
       });
       y += 100;
       if (i < PHASES.length - 1) {
+        const matchingGate = gates.find(g => g.fromPhase === phase);
+        const gateStatus = matchingGate?.status === "waiting_human"
+          ? "waiting_human"
+          : i < currentIdx ? "passed" : "pending";
         result.push({
           id: `gate-${phase}`, type: "gate", position: { x: 235, y },
           data: {
             label: `${PHASE_LABELS[phase]} → ${PHASE_LABELS[PHASES[i + 1]]}`,
-            status: i < currentIdx ? "passed" : "pending",
+            status: gateStatus,
+            gateId: matchingGate?.id,
+            onGateClick: gateStatus === "waiting_human" && matchingGate && onGateClick
+              ? () => onGateClick(matchingGate)
+              : undefined,
           },
         });
         y += 70;
       }
     });
     return result;
-  }, [currentIdx]);
+  }, [currentIdx, workflowStatus, gates, onGateClick]);
 
   const edges: Edge[] = useMemo(() => {
     const result: Edge[] = [];

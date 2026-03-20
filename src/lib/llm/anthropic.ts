@@ -1,6 +1,10 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { LLMProvider, ChatRequest, ChatResponse, ChatMessage, ToolCall } from "./types";
 
+export function createAnthropicProvider(apiKey: string): LLMProvider {
+  return new AnthropicProvider(apiKey);
+}
+
 export class AnthropicProvider implements LLMProvider {
   name = "anthropic";
   private client: Anthropic;
