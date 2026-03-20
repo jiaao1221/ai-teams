@@ -42,4 +42,18 @@ describe("AgentRepository", () => {
     repo.delete(agent.id);
     expect(repo.findById(agent.id)).toBeUndefined();
   });
+
+  it("finds an agent by name", () => {
+    repo.create({ name: "brainstorm-agent", role: "brainstormer", systemPrompt: "", llmConfig: {} });
+    const found = repo.findByName("brainstorm-agent");
+    expect(found?.name).toBe("brainstorm-agent");
+  });
+
+  it("findOrCreateBrainstormAgent returns existing agent on second call", () => {
+    const llmConfig = { provider: "anthropic", model: "claude-sonnet-4-6" };
+    const first = repo.findOrCreateBrainstormAgent(llmConfig);
+    const second = repo.findOrCreateBrainstormAgent(llmConfig);
+    expect(first.id).toBe(second.id);
+    expect(repo.findAll()).toHaveLength(1);
+  });
 });

@@ -84,6 +84,9 @@ export const gates = sqliteTable("gates", {
   fromPhase: text("from_phase").notNull(),
   toPhase: text("to_phase").notNull(),
   retryState: text("retry_state"),
+  evalResult: text("eval_result"),
+  humanDecision: text("human_decision", { enum: ["approved", "rejected"] }),
+  humanFeedback: text("human_feedback"),
 });
 
 export const workflowRuns = sqliteTable("workflow_runs", {

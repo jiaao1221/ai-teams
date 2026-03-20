@@ -47,4 +47,8 @@ export class MessageRepository {
       .get();
     return result?.total || 0;
   }
+
+  findByRun(runId: string) {
+    return this.db.select().from(messages).where(eq(messages.runId, runId)).all();
+  }
 }

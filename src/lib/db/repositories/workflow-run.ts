@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, desc } from "drizzle-orm";
 import { v4 as uuid } from "uuid";
 import { DB } from "../index";
 import { workflowRuns } from "../schema";
@@ -54,5 +54,12 @@ export class WorkflowRunRepository {
 
   deleteByWorkflow(workflowId: string) {
     this.db.delete(workflowRuns).where(eq(workflowRuns.workflowId, workflowId)).run();
+  }
+
+  findLatestByWorkflow(workflowId: string) {
+    return this.db.select().from(workflowRuns)
+      .where(eq(workflowRuns.workflowId, workflowId))
+      .orderBy(desc(workflowRuns.startedAt))
+      .get();
   }
 }

@@ -46,4 +46,19 @@ export class AgentRepository {
   delete(id: string) {
     this.db.delete(agents).where(eq(agents.id, id)).run();
   }
+
+  findByName(name: string) {
+    return this.db.select().from(agents).where(eq(agents.name, name)).get();
+  }
+
+  findOrCreateBrainstormAgent(llmConfig: Record<string, unknown>) {
+    const existing = this.findByName("brainstorm-agent");
+    if (existing) return existing;
+    return this.create({
+      name: "brainstorm-agent",
+      role: "brainstormer",
+      systemPrompt: "You are a brainstorming assistant that helps explore ideas and requirements.",
+      llmConfig,
+    });
+  }
 }

@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, and } from "drizzle-orm";
 import { v4 as uuid } from "uuid";
 import { DB } from "../index";
 import { gates } from "../schema";
@@ -55,5 +55,21 @@ export class GateRepository {
 
   deleteByWorkflow(workflowId: string) {
     this.db.delete(gates).where(eq(gates.workflowId, workflowId)).run();
+  }
+
+  updateEvalResult(id: string, evalResult: unknown) {
+    this.db.update(gates).set({ evalResult: JSON.stringify(evalResult) }).where(eq(gates.id, id)).run();
+    return this.findById(id)!;
+  }
+
+  updateHumanDecision(id: string, decision: "approved" | "rejected", feedback?: string) {
+    this.db.update(gates).set({ humanDecision: decision, humanFeedback: feedback ?? null }).where(eq(gates.id, id)).run();
+    return this.findById(id)!;
+  }
+
+  findWaitingHuman(workflowId: string) {
+    return this.db.select().from(gates)
+      .where(and(eq(gates.workflowId, workflowId), eq(gates.status, "waiting_human")))
+      .all();
   }
 }

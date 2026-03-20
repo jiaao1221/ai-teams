@@ -53,4 +53,10 @@ describe("WorkflowRunRepository", () => {
     expect(completed.status).toBe("completed");
     expect(completed.completedAt).toBeDefined();
   });
+
+  it("finds the latest paused run for a workflow", () => {
+    const run = runRepo.create({ projectId, workflowId });
+    runRepo.updateStatus(run.id, "paused");
+    expect(runRepo.findLatestByWorkflow(workflowId)?.status).toBe("paused");
+  });
 });

@@ -1,4 +1,4 @@
-import { eq, and } from "drizzle-orm";
+import { eq, and, desc } from "drizzle-orm";
 import { v4 as uuid } from "uuid";
 import { DB } from "../index";
 import { artifacts } from "../schema";
@@ -56,5 +56,12 @@ export class ArtifactRepository {
 
   delete(id: string) {
     this.db.delete(artifacts).where(eq(artifacts.id, id)).run();
+  }
+
+  findLatestByProjectAndType(projectId: string, type: "spec" | "plan" | "code" | "test" | "review" | "report") {
+    return this.db.select().from(artifacts)
+      .where(and(eq(artifacts.projectId, projectId), eq(artifacts.type, type)))
+      .orderBy(desc(artifacts.createdAt))
+      .get();
   }
 }

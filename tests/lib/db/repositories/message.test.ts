@@ -41,4 +41,9 @@ describe("MessageRepository", () => {
     repo.append({ agentId, runId, role: "assistant", content: "B", tokenCount: 200 });
     expect(repo.totalTokens(agentId, runId)).toBe(300);
   });
+
+  it("finds messages by run regardless of agent", () => {
+    repo.append({ agentId, runId, role: "user", content: "hello", tokenCount: 1 });
+    expect(repo.findByRun(runId)).toHaveLength(1);
+  });
 });
