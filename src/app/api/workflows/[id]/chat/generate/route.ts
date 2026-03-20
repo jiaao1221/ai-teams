@@ -3,10 +3,12 @@ import { getDb } from "@/lib/db";
 import { BrainstormChatService } from "@/lib/orchestrator/brainstorm-chat";
 import { WorkflowRunRepository } from "@/lib/db/repositories/workflow-run";
 import { WorkflowRepository } from "@/lib/db/repositories/workflow";
+import { ArtifactRepository } from "@/lib/db/repositories/artifact";
 import { WorkflowEngine } from "@/lib/orchestrator/engine";
 import { WorkflowRunner } from "@/lib/orchestrator/runner";
 import { PhaseGraph } from "@/lib/orchestrator/phase-graph";
 import { createAnthropicProvider } from "@/lib/llm/anthropic";
+import { createGateEvaluator } from "@/lib/orchestrator/create-gate-evaluator";
 
 export const runtime = "nodejs";
 
@@ -40,7 +42,16 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
   const engine = new WorkflowEngine(id, buildDefaultGraph());
   const runner = new WorkflowRunner(db, engine, wf.projectId, id);
+  runner.setEvaluator(createGateEvaluator({
+    apiKey: apiKey ?? undefined,
+    projectId: wf.projectId,
+    provider: "anthropic",
+    model: "claude-sonnet-4-6",
+  }));
   await runner.resumeAfterBrainstorming(run.id, spec.content);
 
-  return NextResponse.json({ artifactId: spec.id, runId: run.id, status: "running" });
+  const workflow = wfRepo.findById(id);
+  const latestSpec = new ArtifactRepository(db).findLatestByProjectAndType(wf.projectId, "spec");
+
+  return NextResponse.json({ artifactId: latestSpec?.id, runId: run.id, status: workflow?.status || "running" });
 }

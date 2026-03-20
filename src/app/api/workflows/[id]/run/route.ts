@@ -4,6 +4,7 @@ import { join } from "path";
 import { getDb } from "@/lib/db";
 import { WorkflowRunRepository } from "@/lib/db/repositories/workflow-run";
 import { WorkflowRepository } from "@/lib/db/repositories/workflow";
+import { EventRepository } from "@/lib/db/repositories/event";
 import { TaskRepository } from "@/lib/db/repositories/task";
 import { ArtifactRepository } from "@/lib/db/repositories/artifact";
 import { GateRepository } from "@/lib/db/repositories/gate";
@@ -11,6 +12,7 @@ import { ProjectRepository } from "@/lib/db/repositories/project";
 import { WorkflowEngine } from "@/lib/orchestrator/engine";
 import { WorkflowRunner } from "@/lib/orchestrator/runner";
 import { PhaseGraph } from "@/lib/orchestrator/phase-graph";
+import { createGateEvaluator } from "@/lib/orchestrator/create-gate-evaluator";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -40,9 +42,10 @@ function buildDefaultGraph(): PhaseGraph {
   return graph
 }
 
-export async function POST(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const db = getDb();
+  const apiKey = req.headers.get("x-api-key") || process.env.ANTHROPIC_API_KEY;
   const wfRepo = new WorkflowRepository(db);
   const wf = wfRepo.findById(id);
   if (!wf) return NextResponse.json({ error: "工作流不存在" }, { status: 404 });
@@ -61,6 +64,7 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
   new TaskRepository(db).deleteByWorkflow(id);
   new ArtifactRepository(db).deleteByProject(wf.projectId);
   new GateRepository(db).deleteByWorkflow(id);
+  new EventRepository(db).deleteByWorkflow(id);
   wfRepo.updateStatus(id, "idle");
   new ProjectRepository(db).update(wf.projectId, { phase: "brainstorming" });
 
@@ -69,6 +73,12 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
   try {
     const engine = new WorkflowEngine(id, buildDefaultGraph());
     const runner = new WorkflowRunner(db, engine, wf.projectId, id);
+    runner.setEvaluator(createGateEvaluator({
+      apiKey: apiKey ?? undefined,
+      projectId: wf.projectId,
+      provider: "anthropic",
+      model: "claude-sonnet-4-6",
+    }));
     await runner.start(run.id);
     return NextResponse.json(new WorkflowRunRepository(db).findById(run.id), { status: 201 });
   } catch (err) {

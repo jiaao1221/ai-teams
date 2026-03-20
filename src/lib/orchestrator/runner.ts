@@ -1,7 +1,6 @@
 import { DB } from "../db/index";
 import { WorkflowEngine } from "./engine";
-import { TaskScheduler, SchedulableTask } from "./scheduler";
-import { GateChecker, GateCondition } from "./gates";
+import { GateCondition } from "./gates";
 import { PHASE_ORDER, PHASE_TRANSITIONS, WorkflowPhase } from "./types";
 import { TaskRepository } from "../db/repositories/task";
 import { ArtifactRepository } from "../db/repositories/artifact";
@@ -13,17 +12,16 @@ import { AgentRepository } from "../db/repositories/agent";
 import { EventRepository } from "../db/repositories/event";
 import { readFileSync } from "fs";
 import { join } from "path";
-import { PhaseGraph } from './phase-graph'
-import { RetryTracker } from './retry'
-import { SubWorkflowManager } from './sub-workflow'
-import type { GateEvalResult } from './gate-evaluator'
+import { PhaseGraph } from "./phase-graph";
+import { RetryTracker } from "./retry";
+import { SubWorkflowManager } from "./sub-workflow";
+import type { GateEvalResult } from "./gate-evaluator";
 
 export interface GateDecision {
   approved: boolean;
   feedback?: string;
 }
 
-/** Minimal interface for the evaluator so it can be injected/mocked in tests */
 export interface GateEvaluatorLike {
   evaluate(fromPhase: string, toPhase: string, content: string, projectDesc: string): Promise<GateEvalResult>;
 }
@@ -52,6 +50,19 @@ const PHASE_TASK_DESCRIPTION: Record<string, string> = {
   delivery: "Build Docker images, deploy to staging, run smoke tests, then deploy to production with blue-green/canary strategy.",
   operations: "Configure monitoring dashboards, alerting rules, and log aggregation. Monitor SLOs and respond to incidents.",
   iteration: "Collect operational data and user feedback, update requirements backlog, plan next version scope.",
+};
+
+const PHASE_LABELS: Record<string, string> = {
+  discovery: "调研",
+  brainstorming: "头脑风暴",
+  planning: "规划",
+  detailed_design: "详细设计",
+  implementing: "开发",
+  security_audit: "安全审计",
+  finishing: "收尾",
+  delivery: "交付",
+  operations: "运维",
+  iteration: "迭代",
 };
 
 export class WorkflowRunner {
@@ -84,20 +95,10 @@ export class WorkflowRunner {
     this.retryTracker = new RetryTracker();
   }
 
-  /** Inject a gate evaluator (useful for testing) */
   setEvaluator(evaluator: GateEvaluatorLike): void {
     this.evaluator = evaluator;
   }
 
-  // ---------------------------------------------------------------------------
-  // Human-in-the-loop: start / resume entrypoints
-  // ---------------------------------------------------------------------------
-
-  /**
-   * Begin a new workflow run. Creates gate records, then immediately pauses
-   * at the brainstorming phase so the user can interact via chat.
-   * Returns without blocking.
-   */
   async start(runId: string): Promise<void> {
     this.ensureGateRecords(runId);
     this.workflowRepo.updateStatus(this.workflowId, "paused");
@@ -105,38 +106,16 @@ export class WorkflowRunner {
     this.emitEvent(runId, "brainstorm_chat_started", "Workflow paused for brainstorming chat");
   }
 
-  /**
-   * Resume after the user finishes brainstorming. Stores the spec artifact,
-   * runs gate evaluation, and either:
-   * - auto-passes  (passed=true)            → marks gate passed, sets status running
-   * - waits human  (allApplicableFailed=false, passed=false) → gate waiting_human, stays paused
-   * - auto-rejects (allApplicableFailed=true) → gate stays pending, stays paused, emits feedback
-   */
   async resumeAfterBrainstorming(runId: string, specContent: string): Promise<void> {
-    // Store the brainstorming artifact
-    const brainstormAgent = this.agentRepo.findOrCreateBrainstormAgent({ model: "default" });
-    this.artifactRepo.create({
-      projectId: this.projectId,
-      type: "spec",
-      name: "brainstorming-output",
-      content: specContent,
-      producedBy: brainstormAgent.id,
-    });
+    this.ensureBrainstormSpecArtifact(specContent);
 
-    // Find the brainstorming→planning gate
     const gates = this.gateRepo.findByWorkflow(this.workflowId);
-    const bsGate = gates.find(g => g.fromPhase === "brainstorming");
+    const bsGate = gates.find((g) => g.fromPhase === "brainstorming");
     if (!bsGate) return;
 
-    // Run gate evaluation
     await this.handleGateAndContinue(runId, bsGate, specContent);
   }
 
-  /**
-   * Resume after a human makes a gate decision (approve / reject).
-   * - approved  → mark gate passed, advance to next phase, set status running
-   * - rejected  → record feedback, reset gate to pending, stay paused for retry
-   */
   async resumeAfterGateDecision(runId: string, gateId: string, decision: GateDecision): Promise<void> {
     const gate = this.gateRepo.findById(gateId);
     if (!gate) throw new Error(`Gate ${gateId} not found`);
@@ -149,18 +128,35 @@ export class WorkflowRunner {
       this.engine.passGate(gate.fromPhase as WorkflowPhase);
       this.projectRepo.update(this.projectId, { phase: gate.toPhase as WorkflowPhase });
       this.emitEvent(runId, "gate_approved", `Gate ${gateId} approved by human`);
-    } else {
-      this.gateRepo.updateHumanDecision(gateId, "rejected", decision.feedback);
-      this.gateRepo.updateStatus(gateId, "pending");
-      this.workflowRepo.updateStatus(this.workflowId, "paused");
-      this.runRepo.updateStatus(runId, "paused");
-      this.emitEvent(runId, "gate_rejected_retry", `Gate ${gateId} rejected: ${decision.feedback || "no feedback"}`);
+
+      const resumeContext = this.getLatestArtifactContentForPhase(gate.fromPhase);
+      await this.continueFromPhase(runId, gate.toPhase as WorkflowPhase, resumeContext);
+      return;
     }
+
+    this.gateRepo.updateHumanDecision(gateId, "rejected", decision.feedback);
+    this.gateRepo.updateStatus(gateId, "pending");
+    this.workflowRepo.updateStatus(this.workflowId, "paused");
+    this.runRepo.updateStatus(runId, "paused");
+    this.projectRepo.update(this.projectId, { phase: gate.fromPhase as WorkflowPhase });
+    this.emitEvent(runId, "gate_rejected_retry", `Gate ${gateId} rejected: ${decision.feedback || "no feedback"}`);
   }
 
-  // ---------------------------------------------------------------------------
-  // Private helpers for start/resume
-  // ---------------------------------------------------------------------------
+  private ensureBrainstormSpecArtifact(specContent: string) {
+    const latestSpec = this.artifactRepo.findLatestByProjectAndType(this.projectId, "spec");
+    if (latestSpec?.content === specContent) {
+      return latestSpec;
+    }
+
+    const brainstormAgent = this.agentRepo.findOrCreateBrainstormAgent({ model: "default" });
+    return this.artifactRepo.create({
+      projectId: this.projectId,
+      type: "spec",
+      name: "brainstorming-output",
+      content: specContent,
+      producedBy: brainstormAgent.id,
+    });
+  }
 
   private async handleGateAndContinue(
     runId: string,
@@ -168,10 +164,13 @@ export class WorkflowRunner {
     content: string,
   ): Promise<void> {
     if (!this.evaluator) {
-      // No evaluator configured — auto-pass
       this.gateRepo.updateStatus(gate.id, "passed");
       this.workflowRepo.updateStatus(this.workflowId, "running");
       this.runRepo.updateStatus(runId, "running");
+      this.engine.passGate(gate.fromPhase as WorkflowPhase);
+      this.projectRepo.update(this.projectId, { phase: gate.toPhase as WorkflowPhase });
+      this.emitEvent(runId, "gate_passed", `Gate from ${gate.fromPhase} auto-passed`);
+      await this.continueFromPhase(runId, gate.toPhase as WorkflowPhase, content);
       return;
     }
 
@@ -179,109 +178,199 @@ export class WorkflowRunner {
     const projectDesc = project?.description || project?.name || "";
     const evalResult = await this.evaluator.evaluate(gate.fromPhase, gate.toPhase, content, projectDesc);
 
-    // Persist eval result on the gate
     this.gateRepo.updateEvalResult(gate.id, evalResult);
 
     if (evalResult.passed) {
-      // Auto-pass
       this.gateRepo.updateStatus(gate.id, "passed");
       this.workflowRepo.updateStatus(this.workflowId, "running");
       this.runRepo.updateStatus(runId, "running");
       this.engine.passGate(gate.fromPhase as WorkflowPhase);
       this.projectRepo.update(this.projectId, { phase: gate.toPhase as WorkflowPhase });
       this.emitEvent(runId, "gate_passed", `Gate from ${gate.fromPhase} auto-passed`);
+      await this.continueFromPhase(runId, gate.toPhase as WorkflowPhase, content);
     } else if (evalResult.allApplicableFailed) {
-      // Auto-reject — stay paused, gate stays pending
       this.workflowRepo.updateStatus(this.workflowId, "paused");
       this.runRepo.updateStatus(runId, "paused");
+      this.projectRepo.update(this.projectId, { phase: gate.fromPhase as WorkflowPhase });
       this.emitEvent(runId, "gate_auto_rejected", `Gate auto-rejected: ${evalResult.feedback}`);
     } else {
-      // Needs human review
       this.gateRepo.updateStatus(gate.id, "waiting_human");
       this.workflowRepo.updateStatus(this.workflowId, "paused");
       this.runRepo.updateStatus(runId, "paused");
-      this.emitEvent(runId, "gate_waiting_human", `Gate from ${gate.fromPhase} waiting for human review`);
+      this.projectRepo.update(this.projectId, { phase: gate.fromPhase as WorkflowPhase });
+      this.emitEvent(
+        runId,
+        "gate_waiting_human",
+        `Gate from ${gate.fromPhase} waiting for human review`,
+        { gateId: gate.id },
+      );
     }
   }
 
-  private emitEvent(runId: string, type: string, message: string) {
+  private async continueFromPhase(
+    runId: string,
+    startPhase: WorkflowPhase,
+    previousArtifactContent = "",
+  ): Promise<void> {
+    this.ensureDefaultTasks();
+    this.initializeEngineAtPhase(startPhase);
+    this.workflowRepo.updateStatus(this.workflowId, "running");
+    this.runRepo.updateStatus(runId, "running");
+    this.projectRepo.update(this.projectId, { phase: startPhase });
+
+    let priorContent = previousArtifactContent || this.getLatestArtifactContentBeforePhase(startPhase);
+    const startIndex = PHASE_ORDER.indexOf(startPhase);
+    if (startIndex === -1) {
+      throw new Error(`Unknown phase ${startPhase}`);
+    }
+
+    for (const phase of PHASE_ORDER.slice(startIndex)) {
+      const task = this.findTaskForPhase(phase);
+      if (!task) continue;
+      if (task.status === "completed") {
+        priorContent = this.getLatestArtifactContentForPhase(phase) || priorContent;
+        continue;
+      }
+
+      const phaseLabel = PHASE_LABELS[phase] || phase;
+      this.emitEvent(runId, "phase_started", `阶段「${phaseLabel}」开始`);
+      this.projectRepo.update(this.projectId, { phase });
+
+      this.taskRepo.updateStatus(task.id, "running");
+      const context = phase === "brainstorming"
+        ? this.getProjectDescription()
+        : priorContent;
+
+      this.emitEvent(runId, "task_running", `正在执行「${phaseLabel}」任务...`);
+      const result = await this.executeTask(task.id, runId, phase, context);
+      priorContent = result;
+
+      this.taskRepo.updateStatus(task.id, "completed");
+      this.upsertPhaseArtifact(phase, task.id, result);
+      this.emitEvent(runId, "artifact_created", `「${phaseLabel}」产出物已生成`);
+
+      if (phase !== PHASE_ORDER[PHASE_ORDER.length - 1]) {
+        const shouldContinue = await this.evaluateGateAfterPhase(runId, phase, result);
+        if (!shouldContinue) {
+          this.emitEvent(runId, "phase_completed", `阶段「${phaseLabel}」完成`);
+          return;
+        }
+      }
+
+      this.emitEvent(runId, "phase_completed", `阶段「${phaseLabel}」完成`);
+    }
+
+    this.engine.complete();
+    this.projectRepo.update(this.projectId, { phase: "finishing" });
+    this.workflowRepo.updateStatus(this.workflowId, "completed");
+    this.runRepo.complete(runId, "completed");
+    this.emitEvent(runId, "workflow_completed", "工作流运行完成");
+  }
+
+  private ensureDefaultTasks() {
+    const existing = this.taskRepo.findByWorkflow(this.workflowId);
+    if (existing.length > 0) return existing;
+    return this.createDefaultTasks();
+  }
+
+  private initializeEngineAtPhase(targetPhase: WorkflowPhase) {
+    this.engine.start();
+    while (this.engine.getCurrentPhase() && this.engine.getCurrentPhase() !== targetPhase) {
+      const current = this.engine.getCurrentPhase();
+      if (!current) break;
+      this.engine.passGate(current);
+    }
+  }
+
+  private findTaskForPhase(phase: WorkflowPhase) {
+    return this.taskRepo.findByWorkflow(this.workflowId).find((task) => task.title.startsWith(`${phase}:`));
+  }
+
+  private getProjectDescription() {
+    const project = this.projectRepo.findById(this.projectId);
+    return project?.description || project?.name || "Software project";
+  }
+
+  private getLatestArtifactContentForPhase(phase: string) {
+    const artifactType = PHASE_ARTIFACT_TYPE[phase];
+    if (!artifactType) return "";
+
+    const artifacts = this.artifactRepo.findByProjectAndType(this.projectId, artifactType);
+    const matching = artifacts.filter((artifact) => artifact.name === `${phase}-output` || artifact.name === "Design Specification" || artifact.name === "brainstorming-output");
+    const latest = matching.at(-1) || artifacts.at(-1);
+    return latest?.content || "";
+  }
+
+  private getLatestArtifactContentBeforePhase(phase: WorkflowPhase) {
+    const index = PHASE_ORDER.indexOf(phase);
+    if (index <= 0) return "";
+
+    for (let i = index - 1; i >= 0; i -= 1) {
+      const content = this.getLatestArtifactContentForPhase(PHASE_ORDER[i]);
+      if (content) return content;
+    }
+
+    return "";
+  }
+
+  private upsertPhaseArtifact(phase: WorkflowPhase, producedBy: string, content: string) {
+    const artifactType = PHASE_ARTIFACT_TYPE[phase];
+    const existing = this.artifactRepo.findByProjectAndType(this.projectId, artifactType)
+      .find((artifact) => artifact.name === `${phase}-output` && artifact.producedBy === producedBy);
+
+    if (existing) {
+      this.artifactRepo.updateContent(existing.id, content);
+      return existing;
+    }
+
+    return this.artifactRepo.create({
+      projectId: this.projectId,
+      type: artifactType,
+      name: `${phase}-output`,
+      content,
+      producedBy,
+    });
+  }
+
+  private async evaluateGateAfterPhase(runId: string, phase: WorkflowPhase, artifactContent: string): Promise<boolean> {
+    const gate = this.gateRepo.findByWorkflow(this.workflowId).find((item) => item.fromPhase === phase);
+    if (!gate) {
+      const idx = PHASE_ORDER.indexOf(phase);
+      if (idx < PHASE_ORDER.length - 1) {
+        this.engine.passGate(phase);
+        this.projectRepo.update(this.projectId, { phase: PHASE_ORDER[idx + 1] });
+      }
+      return true;
+    }
+
+    const conditions = (gate.conditions as GateCondition[]) || [];
+    const updatedConditions = conditions.map((condition) => {
+      if (condition.type === "artifact_exists") {
+        return { ...condition, met: true };
+      }
+      return condition;
+    });
+    this.gateRepo.updateConditions(gate.id, updatedConditions);
+
+    await this.handleGateAndContinue(runId, gate, artifactContent);
+    const workflowStatus = this.workflowRepo.findById(this.workflowId)?.status;
+    return workflowStatus === "running";
+  }
+
+  private emitEvent(runId: string, type: string, message: string, extraPayload: Record<string, unknown> = {}) {
     this.eventRepo.append({
       workflowId: this.workflowId,
       runId,
       type,
-      payload: { message },
+      payload: { message, ...extraPayload },
     });
   }
 
   async run(runId: string): Promise<void> {
     try {
-      const taskRecords = this.createDefaultTasks();
-      const schedulableTasks: SchedulableTask[] = taskRecords.map(t => ({
-        id: t.id,
-        dependsOn: (t.dependsOn as string[]) || [],
-        status: "pending",
-      }));
-      const scheduler = new TaskScheduler(schedulableTasks);
-
-      this.engine.start();
-      this.workflowRepo.updateStatus(this.workflowId, "running");
+      this.ensureGateRecords(runId);
       this.emitEvent(runId, "workflow_started", "工作流开始运行");
-
-      let previousArtifactContent = "";
-      const project = this.projectRepo.findById(this.projectId);
-      const projectDescription = project?.description || project?.name || "Software project";
-
-      const PHASE_LABELS: Record<string, string> = {
-        brainstorming: "头脑风暴", planning: "规划", implementing: "开发", finishing: "收尾",
-      };
-
-      for (const phase of PHASE_ORDER) {
-        const phaseLabel = PHASE_LABELS[phase] || phase;
-        this.emitEvent(runId, "phase_started", `阶段「${phaseLabel}」开始`);
-
-        const ready = scheduler.getReady();
-        const phaseTask = ready.find(t => {
-          const dbTask = this.taskRepo.findById(t.id);
-          return dbTask && dbTask.title.startsWith(phase);
-        });
-
-        if (phaseTask) {
-          this.taskRepo.updateStatus(phaseTask.id, "running");
-          const context = phase === "brainstorming"
-            ? `Project: ${projectDescription}`
-            : previousArtifactContent;
-
-          this.emitEvent(runId, "task_running", `正在执行「${phaseLabel}」任务...`);
-          const result = await this.executeTask(phaseTask.id, runId, phase, context);
-          previousArtifactContent = result;
-
-          this.taskRepo.updateStatus(phaseTask.id, "completed");
-          scheduler.markStatus(phaseTask.id, "completed");
-
-          const artifactType = PHASE_ARTIFACT_TYPE[phase];
-          this.artifactRepo.create({
-            projectId: this.projectId,
-            type: artifactType,
-            name: `${phase}-output`,
-            content: result,
-            producedBy: phaseTask.id,
-          });
-          this.emitEvent(runId, "artifact_created", `「${phaseLabel}」产出物已生成`);
-        }
-
-        if (phase !== "finishing") {
-          this.evaluateGateAndAdvance(phase);
-          this.emitEvent(runId, "gate_passed", `「${phaseLabel}」门禁已通过`);
-        }
-
-        this.emitEvent(runId, "phase_completed", `阶段「${phaseLabel}」完成`);
-      }
-
-      this.engine.complete();
-      this.projectRepo.update(this.projectId, { phase: "finishing" });
-      this.workflowRepo.updateStatus(this.workflowId, "completed");
-      this.runRepo.complete(runId, "completed");
-      this.emitEvent(runId, "workflow_completed", "工作流运行完成");
+      await this.continueFromPhase(runId, "discovery");
     } catch (err) {
       this.engine.fail(String(err));
       this.workflowRepo.updateStatus(this.workflowId, "failed");
@@ -309,14 +398,13 @@ export class WorkflowRunner {
   }
 
   private async executeTask(taskId: string, _runId: string, phase: string, context: string): Promise<string> {
-    const agent = this.agentRepo.findAll().find(a => a.status === "idle");
+    const agent = this.agentRepo.findAll().find((a) => a.status === "idle");
     if (!agent) throw new Error("No idle agent available");
 
     this.taskRepo.updateStatus(taskId, "running");
     this.agentRepo.updateStatus(agent.id, "running");
 
     try {
-      // Load API key from process.env or .env.local
       let apiKey = process.env.ANTHROPIC_API_KEY;
       let baseUrl = process.env.ANTHROPIC_BASE_URL || "https://api.anthropic.com";
       if (!apiKey) {
@@ -345,7 +433,6 @@ export class WorkflowRunner {
         ? `Context from previous phase:\n${context}\n\nTask: ${taskDescription}`
         : taskDescription;
 
-      // Use fetch directly to avoid any module-level async issues
       const res = await fetch(`${baseUrl}/v1/messages`, {
         method: "POST",
         headers: {
@@ -369,8 +456,8 @@ export class WorkflowRunner {
 
       const data = await res.json() as { content: Array<{ type: string; text?: string }> };
       const content = data.content
-        .filter((b: { type: string }) => b.type === "text")
-        .map((b: { text?: string }) => b.text || "")
+        .filter((block: { type: string }) => block.type === "text")
+        .map((block: { text?: string }) => block.text || "")
         .join("");
 
       this.agentRepo.updateStatus(agent.id, "idle");
@@ -383,7 +470,7 @@ export class WorkflowRunner {
 
   private ensureGateRecords(_runId: string): void {
     const existing = this.gateRepo.findByWorkflow(this.workflowId);
-    if (existing.length > 0) return; // already created
+    if (existing.length > 0) return;
 
     for (const transition of PHASE_TRANSITIONS) {
       this.gateRepo.create({
@@ -394,44 +481,6 @@ export class WorkflowRunner {
         toPhase: transition.to,
         conditions: [],
       });
-    }
-  }
-
-  private evaluateGateAndAdvance(currentPhase: WorkflowPhase): void {
-    const gates = this.gateRepo.findByWorkflow(this.workflowId);
-    const gate = gates.find(g => g.fromPhase === currentPhase);
-    if (!gate) {
-      const idx = PHASE_ORDER.indexOf(currentPhase);
-      if (idx < PHASE_ORDER.length - 1) {
-        this.engine.passGate(currentPhase);
-        this.projectRepo.update(this.projectId, { phase: PHASE_ORDER[idx + 1] });
-      }
-      return;
-    }
-
-    const conditions = (gate.conditions as GateCondition[]) || [];
-    const artifactType = PHASE_ARTIFACT_TYPE[currentPhase];
-    const artifacts = this.artifactRepo.findByProjectAndType(this.projectId, artifactType);
-
-    const updatedConditions = conditions.map(c => {
-      if (c.type === "artifact_exists" && artifacts.length > 0) {
-        return { ...c, met: true };
-      }
-      return c;
-    });
-
-    this.gateRepo.updateConditions(gate.id, updatedConditions);
-    const status = GateChecker.evaluate(updatedConditions);
-    this.gateRepo.updateStatus(gate.id, status);
-
-    if (status === "passed") {
-      const idx = PHASE_ORDER.indexOf(currentPhase);
-      if (idx < PHASE_ORDER.length - 1) {
-        this.engine.passGate(currentPhase);
-        this.projectRepo.update(this.projectId, { phase: PHASE_ORDER[idx + 1] });
-      }
-    } else if (status === "failed") {
-      throw new Error(`Gate failed for phase ${currentPhase}`);
     }
   }
 }

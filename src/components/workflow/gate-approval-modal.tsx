@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 interface EvalResult {
   summary?: string;
@@ -28,6 +28,13 @@ interface Props {
 export function GateApprovalModal({ gate, open, onApprove, onReject, busy }: Props) {
   const [feedback, setFeedback] = useState("");
   const [showDetails, setShowDetails] = useState(false);
+
+  useEffect(() => {
+    if (open && gate) {
+      setFeedback("");
+      setShowDetails(false);
+    }
+  }, [open, gate?.id]);
 
   if (!open || !gate) return null;
 

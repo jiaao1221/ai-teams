@@ -3,7 +3,6 @@ import { MessageRepository } from "@/lib/db/repositories/message";
 import { AgentRepository } from "@/lib/db/repositories/agent";
 import { WorkflowRunRepository } from "@/lib/db/repositories/workflow-run";
 import { EventRepository } from "@/lib/db/repositories/event";
-import { ArtifactRepository } from "@/lib/db/repositories/artifact";
 import { WorkflowRepository } from "@/lib/db/repositories/workflow";
 import { LLMProvider, ChatMessage } from "@/lib/llm/types";
 import { DESIGN_DOC_TEMPLATE } from "@/lib/shared/doc-templates";
@@ -46,7 +45,6 @@ export class BrainstormChatService {
   private agents: AgentRepository;
   private runs: WorkflowRunRepository;
   private events: EventRepository;
-  private artifacts: ArtifactRepository;
   private workflows: WorkflowRepository;
 
   constructor(
@@ -57,7 +55,6 @@ export class BrainstormChatService {
     this.agents = new AgentRepository(db);
     this.runs = new WorkflowRunRepository(db);
     this.events = new EventRepository(db);
-    this.artifacts = new ArtifactRepository(db);
     this.workflows = new WorkflowRepository(db);
   }
 
@@ -112,7 +109,7 @@ export class BrainstormChatService {
     if (!run) return { messages: [], readyToGenerate: false };
 
     const msgs = this.messages.findByRun(run.id);
-    const events = this.events.findByWorkflow(workflowId);
+    const events = this.events.findByRun(run.id);
     const readyToGenerate = events.some((e) => e.type === "brainstorm_ready_to_generate");
 
     return {
@@ -152,14 +149,9 @@ export class BrainstormChatService {
       messages: prompt,
     });
 
-    const artifact = this.artifacts.create({
-      projectId: run.projectId,
-      type: "spec",
-      name: "Design Specification",
+    return {
       content: response.content,
-      producedBy: "brainstorm-agent",
-    });
-
-    return artifact;
+      runId: run.id,
+    };
   }
 }

@@ -6,6 +6,7 @@ import { WorkflowRunRepository } from "@/lib/db/repositories/workflow-run";
 import { WorkflowEngine } from "@/lib/orchestrator/engine";
 import { WorkflowRunner } from "@/lib/orchestrator/runner";
 import { PhaseGraph } from "@/lib/orchestrator/phase-graph";
+import { createGateEvaluator } from "@/lib/orchestrator/create-gate-evaluator";
 
 export const runtime = "nodejs";
 
@@ -26,6 +27,7 @@ export async function POST(
   const { id, gateId } = await params;
   const { feedback } = await req.json();
   const db = getDb();
+  const apiKey = req.headers.get("x-api-key") || process.env.ANTHROPIC_API_KEY;
 
   const wfRepo = new WorkflowRepository(db);
   const wf = wfRepo.findById(id);
@@ -33,18 +35,22 @@ export async function POST(
 
   const gateRepo = new GateRepository(db);
   const gate = gateRepo.findById(gateId);
-  if (!gate) return NextResponse.json({ error: "Gate not found" }, { status: 404 });
+  if (!gate || gate.workflowId !== id) return NextResponse.json({ error: "Gate not found" }, { status: 404 });
 
   const runRepo = new WorkflowRunRepository(db);
   const run = runRepo.findLatestByWorkflow(id);
   if (!run) return NextResponse.json({ error: "No active run found" }, { status: 404 });
 
-  // Persist feedback before resuming
-  gateRepo.updateHumanDecision(gateId, "rejected", feedback);
-
   const engine = new WorkflowEngine(id, buildDefaultGraph());
   const runner = new WorkflowRunner(db, engine, wf.projectId, id);
+  runner.setEvaluator(createGateEvaluator({
+    apiKey: apiKey ?? undefined,
+    projectId: wf.projectId,
+    provider: "anthropic",
+    model: "claude-sonnet-4-6",
+  }));
   await runner.resumeAfterGateDecision(run.id, gateId, { approved: false, feedback });
 
-  return NextResponse.json({ status: "rejected" });
+  const workflow = wfRepo.findById(id);
+  return NextResponse.json({ status: workflow?.status || "paused" });
 }

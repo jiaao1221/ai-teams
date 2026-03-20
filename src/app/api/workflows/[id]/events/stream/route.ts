@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { getDb } from "@/lib/db";
 import { EventRepository } from "@/lib/db/repositories/event";
 import { WorkflowRepository } from "@/lib/db/repositories/workflow";
+import { WorkflowRunRepository } from "@/lib/db/repositories/workflow-run";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -16,12 +17,14 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   }
 
   const eventRepo = new EventRepository(db);
+  const runRepo = new WorkflowRunRepository(db);
+  const latestRun = runRepo.findLatestByWorkflow(id);
   const encoder = new TextEncoder();
   let closed = false;
 
   const stream = new ReadableStream({
     start(controller) {
-      const existing = eventRepo.findByWorkflow(id);
+      const existing = latestRun ? eventRepo.findByRun(latestRun.id) : [];
       for (const evt of existing) {
         if (closed) return;
         const data = JSON.stringify({
@@ -42,9 +45,12 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
         }
 
         try {
-          const newEvents = lastId
-            ? eventRepo.findByWorkflowAfter(id, lastId)
-            : eventRepo.findByWorkflow(id);
+          const currentRun = runRepo.findLatestByWorkflow(id);
+          const newEvents = currentRun
+            ? (lastId
+                ? eventRepo.findByRunAfter(currentRun.id, lastId)
+                : eventRepo.findByRun(currentRun.id))
+            : [];
 
           for (const evt of newEvents) {
             const data = JSON.stringify({
@@ -59,8 +65,9 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
 
           const currentWf = wfRepo.findById(id);
           if (currentWf && (currentWf.status === "completed" || currentWf.status === "failed")) {
-            const finalEvents = lastId
-              ? eventRepo.findByWorkflowAfter(id, lastId)
+            const currentRun = runRepo.findLatestByWorkflow(id);
+            const finalEvents = currentRun && lastId
+              ? eventRepo.findByRunAfter(currentRun.id, lastId)
               : [];
             for (const evt of finalEvents) {
               const data = JSON.stringify({

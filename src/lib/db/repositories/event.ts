@@ -38,6 +38,21 @@ export class EventRepository {
     return this.db.select().from(workflowEvents).where(eq(workflowEvents.workflowId, workflowId)).all();
   }
 
+  findByRunAfter(runId: string, afterId: string) {
+    const afterEvent = this.findById(afterId);
+    if (!afterEvent) return this.findByRun(runId);
+    return this.db
+      .select()
+      .from(workflowEvents)
+      .where(
+        and(
+          eq(workflowEvents.runId, runId),
+          gt(workflowEvents.timestamp, afterEvent.timestamp)
+        )
+      )
+      .all();
+  }
+
   findByWorkflowAfter(workflowId: string, afterId: string) {
     const afterEvent = this.findById(afterId);
     if (!afterEvent) return this.findByWorkflow(workflowId);

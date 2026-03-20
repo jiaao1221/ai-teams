@@ -23,14 +23,17 @@ describe("BrainstormChatService", () => {
   let service: BrainstormChatService;
   let workflowId: string;
   let provider: LLMProvider;
+  let projectId: string;
+  let runRepo: WorkflowRunRepository;
 
   beforeEach(() => {
     db = createTestDb();
     const projectRepo = new ProjectRepository(db);
     const workflowRepo = new WorkflowRepository(db);
-    const runRepo = new WorkflowRunRepository(db);
+    runRepo = new WorkflowRunRepository(db);
 
     const project = projectRepo.create({ name: "Test Project", description: "desc" });
+    projectId = project.id;
     const workflow = workflowRepo.create({ projectId: project.id });
     workflowId = workflow.id;
     runRepo.create({ projectId: project.id, workflowId });
@@ -76,15 +79,19 @@ describe("BrainstormChatService", () => {
     expect(conv.messages.some((m) => m.role === "assistant")).toBe(true);
   });
 
-  it("getConversation returns readyToGenerate from DB events", async () => {
+  it("getConversation returns readyToGenerate from the latest run only", async () => {
     provider.chat = vi.fn().mockResolvedValue({
       content: "Ready [READY_TO_GENERATE]",
       tokenUsage: { input: 1, output: 1 },
       finishReason: "stop",
     });
     await service.sendMessage({ workflowId, message: "go" });
+
+    runRepo.create({ projectId, workflowId });
+
     const conv = service.getConversation(workflowId);
-    expect(conv.readyToGenerate).toBe(true);
+    expect(conv.readyToGenerate).toBe(false);
+    expect(conv.messages).toEqual([]);
   });
 
   it("getConversation returns readyToGenerate false when no event", () => {
@@ -92,28 +99,27 @@ describe("BrainstormChatService", () => {
     expect(conv.readyToGenerate).toBe(false);
   });
 
-  it("creates a spec artifact from chat history using the shared template", async () => {
+  it("generateSpec returns generated content without persisting a duplicate artifact", async () => {
     provider.chat = vi.fn().mockResolvedValue({
       content: "Generated spec content",
       tokenUsage: { input: 5, output: 20 },
       finishReason: "stop",
     });
-    // Send a message first to create chat history
     await service.sendMessage({ workflowId, message: "Build a todo app" });
-    const artifact = await service.generateSpec(workflowId);
-    expect(artifact).toBeDefined();
-    expect(artifact.type).toBe("spec");
+    const generated = await service.generateSpec(workflowId);
+    expect(generated).toBeDefined();
+    expect(generated.content).toBe("Generated spec content");
+    expect(generated.runId).toBeDefined();
   });
 
-  it("generateSpec uses DESIGN_DOC_TEMPLATE and stores artifact", async () => {
+  it("generateSpec uses DESIGN_DOC_TEMPLATE", async () => {
     provider.chat = vi.fn().mockResolvedValue({
       content: "# Design Document\n\n## 1. Overview\nTest spec",
       tokenUsage: { input: 5, output: 20 },
       finishReason: "stop",
     });
-    const artifact = await service.generateSpec(workflowId);
-    expect(artifact).toBeDefined();
-    expect(artifact!.type).toBe("spec");
-    expect(artifact!.content).toContain("Design Document");
+    const generated = await service.generateSpec(workflowId);
+    expect(generated).toBeDefined();
+    expect(generated.content).toContain("Design Document");
   });
 });

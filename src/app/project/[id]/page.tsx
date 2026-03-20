@@ -109,7 +109,7 @@ export default function ProjectPage() {
     }
     const res = await fetch(`/api/workflows/${project.workflowId}/run`, { method: "POST" });
     if (res.ok) {
-      setWorkflowStatus("running");
+      setWorkflowStatus("paused");
     } else {
       setRunning(false);
     }
@@ -141,7 +141,8 @@ export default function ProjectPage() {
     try {
       const res = await fetch(`/api/workflows/${project.workflowId}/chat/generate`, { method: "POST" });
       if (res.ok) {
-        setWorkflowStatus("running");
+        const data = await res.json();
+        setWorkflowStatus(data.status || "running");
         setActiveTab("canvas");
       }
     } catch { /* ignore */ }
@@ -155,9 +156,10 @@ export default function ProjectPage() {
     try {
       const res = await fetch(`/api/workflows/${project.workflowId}/gates/${gateId}/approve`, { method: "POST" });
       if (res.ok) {
+        const data = await res.json();
         setGateModalOpen(false);
         setSelectedGate(null);
-        setWorkflowStatus("running");
+        setWorkflowStatus(data.status || "running");
       }
     } catch { /* ignore */ }
     setGateBusy(false);
@@ -173,9 +175,10 @@ export default function ProjectPage() {
         body: JSON.stringify({ feedback }),
       });
       if (res.ok) {
+        const data = await res.json();
         setGateModalOpen(false);
         setSelectedGate(null);
-        setWorkflowStatus("running");
+        setWorkflowStatus(data.status || "paused");
       }
     } catch { /* ignore */ }
     setGateBusy(false);
