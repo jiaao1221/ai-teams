@@ -92,6 +92,19 @@ describe("BrainstormChatService", () => {
     expect(conv.readyToGenerate).toBe(false);
   });
 
+  it("creates a spec artifact from chat history using the shared template", async () => {
+    provider.chat = vi.fn().mockResolvedValue({
+      content: "Generated spec content",
+      tokenUsage: { input: 5, output: 20 },
+      finishReason: "stop",
+    });
+    // Send a message first to create chat history
+    await service.sendMessage({ workflowId, message: "Build a todo app" });
+    const artifact = await service.generateSpec(workflowId);
+    expect(artifact).toBeDefined();
+    expect(artifact.type).toBe("spec");
+  });
+
   it("generateSpec uses DESIGN_DOC_TEMPLATE and stores artifact", async () => {
     provider.chat = vi.fn().mockResolvedValue({
       content: "# Design Document\n\n## 1. Overview\nTest spec",
