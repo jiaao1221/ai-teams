@@ -256,5 +256,29 @@ describe("WorkflowRunner start/resume (human-in-the-loop)", () => {
       // Gate goes back to pending so the next brainstorming attempt can re-evaluate
       expect(updatedGate.status).toBe("pending");
     });
+
+    it("approves a waiting-human gate and continues to the next phase", async () => {
+      await runner.start(runId);
+      runner.setEvaluator(makeMockEvaluator(WAITING_HUMAN_EVAL));
+      await runner.resumeAfterBrainstorming(runId, validSpec);
+
+      const gates = gateRepo.findByWorkflow(workflowId);
+      const gate = gates.find(g => g.fromPhase === "brainstorming")!;
+
+      await runner.resumeAfterGateDecision(runId, gate.id, { approved: true });
+      expect(new ProjectRepository(db).findById(projectId)?.phase).toBe("planning");
+    });
+
+    it("rejects a waiting-human gate and records human feedback", async () => {
+      await runner.start(runId);
+      runner.setEvaluator(makeMockEvaluator(WAITING_HUMAN_EVAL));
+      await runner.resumeAfterBrainstorming(runId, validSpec);
+
+      const gates = gateRepo.findByWorkflow(workflowId);
+      const gate = gates.find(g => g.fromPhase === "brainstorming")!;
+
+      await runner.resumeAfterGateDecision(runId, gate.id, { approved: false, feedback: "补充成功标准" });
+      expect(gateRepo.findById(gate.id)?.humanFeedback).toBe("补充成功标准");
+    });
   });
 });

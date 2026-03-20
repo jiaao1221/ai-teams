@@ -8,3 +8,8 @@ export function getPausedGateContext(db: DB, workflowId: string) {
   const run = new WorkflowRunRepository(db).findLatestByWorkflow(workflowId);
   return gate && run ? { gate, run } : null;
 }
+
+export function getPausedGateById(db: DB, gateId: string) {
+  const gateRepo = new GateRepository(db);
+  return gateRepo.findById(gateId);
+}
