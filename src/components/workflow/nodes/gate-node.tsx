@@ -8,23 +8,26 @@ interface GateNodeData {
   onGateClick?: (gateId: string) => void;
 }
 
+const STATUS_STYLES: Record<string, { border: string; bg: string }> = {
+  pending:       { border: "var(--surface-4)", bg: "var(--surface-2)" },
+  passed:        { border: "var(--success)",   bg: "#f0fdf4" },
+  failed:        { border: "var(--error)",     bg: "#fef2f2" },
+  waiting_human: { border: "var(--warning)",   bg: "#fffbeb" },
+};
+
 export function GateNode({ data }: { data: GateNodeData }) {
-  const colors: Record<string, string> = {
-    pending: "border-slate-600 bg-slate-800",
-    passed: "border-green-500 bg-green-950",
-    failed: "border-red-500 bg-red-950",
-    waiting_human: "border-yellow-500 bg-yellow-950",
-  };
+  const s = STATUS_STYLES[data.status] || STATUS_STYLES.pending;
   const isClickable = data.status === "waiting_human" && data.gateId && data.onGateClick;
   return (
     <div
-      className={`px-3 py-2 rounded border-2 text-center ${colors[data.status]} ${isClickable ? "cursor-pointer hover:brightness-125" : ""}`}
+      className={`px-3 py-2 rounded text-center${isClickable ? " cursor-pointer" : ""}`}
+      style={{ border: `2px solid ${s.border}`, background: s.bg }}
       onClick={isClickable ? () => data.onGateClick!(data.gateId!) : undefined}
     >
-      <Handle type="target" position={Position.Top} className="!bg-slate-500" />
-      <div className="text-[10px]">🚧 {data.label}</div>
-      {isClickable && <div className="text-[9px] text-yellow-400 mt-0.5">点击审批</div>}
-      <Handle type="source" position={Position.Bottom} className="!bg-slate-500" />
+      <Handle type="target" position={Position.Top} style={{ background: 'var(--surface-4)' }} />
+      <div className="text-[10px]" style={{ color: 'var(--text-primary)' }}>🚧 {data.label}</div>
+      {isClickable && <div className="text-[9px] mt-0.5" style={{ color: 'var(--warning)' }}>点击审批</div>}
+      <Handle type="source" position={Position.Bottom} style={{ background: 'var(--surface-4)' }} />
     </div>
   );
 }

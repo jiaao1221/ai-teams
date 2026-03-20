@@ -6,26 +6,26 @@ interface Props { agents: AgentInfo[]; logs: ActivityLog[]; }
 
 export function AgentPanel({ agents, logs }: Props) {
   const statusColor: Record<string, string> = {
-    idle: "bg-slate-600", running: "bg-green-600", waiting: "bg-yellow-600", error: "bg-red-600",
+    idle: "bg-slate-400", running: "bg-green-500", waiting: "bg-yellow-500", error: "bg-red-500",
   };
   return (
-    <div className="w-60 bg-slate-950 border-l border-slate-800 p-3 overflow-y-auto">
-      <div className="text-xs uppercase text-slate-500 tracking-wider mb-2">Agents</div>
+    <div className="w-60 p-3 overflow-y-auto" style={{ background: 'var(--surface-1)', borderLeft: '1px solid var(--surface-3)' }}>
+      <div className="text-[10px] uppercase tracking-wider font-medium mb-2" style={{ color: 'var(--text-muted)' }}>Agents</div>
       {agents.map(a => (
-        <div key={a.id} className="bg-slate-900 border border-slate-800 rounded-md p-2 mb-2">
+        <div key={a.id} className="rounded-md p-2 mb-2" style={{ background: 'var(--surface-2)', border: '1px solid var(--surface-3)' }}>
           <div className="flex justify-between items-center">
-            <span className="text-xs font-medium">{a.name}</span>
-            <span className={`text-[10px] text-white px-1.5 py-0.5 rounded ${statusColor[a.status] || "bg-slate-600"}`}>{a.status}</span>
+            <span className="text-xs font-medium" style={{ color: 'var(--text-primary)' }}>{a.name}</span>
+            <span className={`text-[10px] text-white px-1.5 py-0.5 rounded ${statusColor[a.status] || "bg-slate-400"}`}>{a.status}</span>
           </div>
-          {a.currentTask && <div className="text-[10px] text-slate-400 mt-1">{a.currentTask}</div>}
-          {a.model && <div className="text-[10px] text-slate-500 mt-0.5">{a.model}</div>}
+          {a.currentTask && <div className="text-[10px] mt-1" style={{ color: 'var(--text-secondary)' }}>{a.currentTask}</div>}
+          {a.model && <div className="text-[10px] mt-0.5" style={{ color: 'var(--text-muted)' }}>{a.model}</div>}
         </div>
       ))}
-      <div className="text-xs uppercase text-slate-500 tracking-wider mt-4 mb-2">Activity</div>
+      <div className="text-[10px] uppercase tracking-wider font-medium mt-4 mb-2" style={{ color: 'var(--text-muted)' }}>Activity</div>
       <div className="space-y-1">
         {logs.slice(0, 20).map((log, i) => {
-          const color = log.type === "success" ? "text-green-400" : log.type === "warning" ? "text-yellow-400" : log.type === "error" ? "text-red-400" : "text-slate-400";
-          return <div key={i} className={`text-[10px] ${color}`}><span className="text-slate-600">{log.time}</span> {log.message}</div>;
+          const color = log.type === "success" ? "var(--success)" : log.type === "warning" ? "var(--warning)" : log.type === "error" ? "var(--error)" : "var(--text-secondary)";
+          return <div key={i} className="text-[10px]" style={{ color }}><span style={{ color: 'var(--text-muted)' }}>{log.time}</span> {log.message}</div>;
         })}
       </div>
     </div>

@@ -24,16 +24,16 @@ const PHASE_LABELS: Record<string, string> = {
 };
 
 const PHASE_COLORS: Record<string, { bg: string; text: string; dot: string }> = {
-  discovery: { bg: "rgba(168, 85, 247, 0.1)", text: "#a855f7", dot: "#a855f7" },
-  brainstorming: { bg: "rgba(251, 191, 36, 0.1)", text: "#fbbf24", dot: "#fbbf24" },
-  planning: { bg: "rgba(96, 165, 250, 0.1)", text: "#60a5fa", dot: "#60a5fa" },
-  detailed_design: { bg: "rgba(129, 140, 248, 0.1)", text: "#818cf8", dot: "#818cf8" },
-  implementing: { bg: "rgba(34, 211, 187, 0.1)", text: "#22d3bb", dot: "#22d3bb" },
-  security_audit: { bg: "rgba(251, 146, 60, 0.1)", text: "#fb923c", dot: "#fb923c" },
-  finishing: { bg: "rgba(52, 211, 153, 0.1)", text: "#34d399", dot: "#34d399" },
-  delivery: { bg: "rgba(56, 189, 248, 0.1)", text: "#38bdf8", dot: "#38bdf8" },
-  operations: { bg: "rgba(244, 114, 182, 0.1)", text: "#f472b6", dot: "#f472b6" },
-  iteration: { bg: "rgba(163, 230, 53, 0.1)", text: "#a3e635", dot: "#a3e635" },
+  discovery:     { bg: "rgba(168, 85, 247, 0.08)",  text: "#7c3aed", dot: "#7c3aed" },
+  brainstorming: { bg: "rgba(217, 119, 6, 0.08)",   text: "#b45309", dot: "#b45309" },
+  planning:      { bg: "rgba(37, 99, 235, 0.08)",   text: "#1d4ed8", dot: "#1d4ed8" },
+  detailed_design:{ bg: "rgba(79, 70, 229, 0.08)",  text: "#4338ca", dot: "#4338ca" },
+  implementing:  { bg: "rgba(22, 163, 148, 0.08)",  text: "#0f766e", dot: "#0f766e" },
+  security_audit:{ bg: "rgba(234, 88, 12, 0.08)",   text: "#c2410c", dot: "#c2410c" },
+  finishing:     { bg: "rgba(22, 163, 74, 0.08)",   text: "#15803d", dot: "#15803d" },
+  delivery:      { bg: "rgba(2, 132, 199, 0.08)",   text: "#0369a1", dot: "#0369a1" },
+  operations:    { bg: "rgba(219, 39, 119, 0.08)",  text: "#be185d", dot: "#be185d" },
+  iteration:     { bg: "rgba(101, 163, 13, 0.08)",  text: "#4d7c0f", dot: "#4d7c0f" },
 };
 
 export default function HomePage() {

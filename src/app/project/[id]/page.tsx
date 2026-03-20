@@ -265,39 +265,46 @@ export default function ProjectPage() {
     return () => clearInterval(interval);
   }, [project?.workflowId, workflowStatus, params.id]);
 
-  if (!project) return <div className="flex-1 flex items-center justify-center text-slate-500">Loading...</div>;
+  if (!project) return <div className="flex-1 flex items-center justify-center" style={{ color: 'var(--text-muted)' }}>Loading...</div>;
 
   const tabStyle = (tab: ViewTab) =>
-    `text-xs px-2 py-1 rounded ${activeTab === tab ? "bg-slate-800 text-blue-400 border border-blue-600" : "bg-slate-800 text-slate-400"}`;
+    activeTab === tab
+      ? `text-xs px-2 py-1 rounded border`
+      : `text-xs px-2 py-1 rounded`;
+
+  const tabInlineStyle = (tab: ViewTab) =>
+    activeTab === tab
+      ? { background: 'var(--surface-2)', color: 'var(--accent)', borderColor: 'var(--accent)' }
+      : { background: 'var(--surface-2)', color: 'var(--text-secondary)', borderColor: 'transparent' };
 
   const isDisabled = running || workflowStatus === "running" || workflowStatus === "completed" || workflowStatus === "paused";
 
   return (
     <div className="flex-1 flex">
       <PhaseSidebar currentPhase={project.phase} gates={gates} artifacts={artifacts} onGateClick={handleGateClick} />
-      <div className="flex-1 bg-slate-900 relative">
+      <div className="flex-1 relative" style={{ background: 'var(--surface-0)' }}>
         <div className="absolute top-2 left-2 flex gap-1 z-10">
-          <button className={tabStyle("canvas")} onClick={() => setActiveTab("canvas")}>Canvas</button>
-          <button className={tabStyle("chat")} onClick={() => setActiveTab("chat")}>Chat</button>
-          <button className={tabStyle("monitor")} onClick={() => setActiveTab("monitor")}>Monitor</button>
+          <button className={tabStyle("canvas")} style={tabInlineStyle("canvas")} onClick={() => setActiveTab("canvas")}>Canvas</button>
+          <button className={tabStyle("chat")} style={tabInlineStyle("chat")} onClick={() => setActiveTab("chat")}>Chat</button>
+          <button className={tabStyle("monitor")} style={tabInlineStyle("monitor")} onClick={() => setActiveTab("monitor")}>Monitor</button>
         </div>
         <div className="absolute top-2 right-2 flex gap-2 items-center z-10">
           {workflowStatus === "running" && (
-            <span className="text-xs text-yellow-400 animate-pulse">运行中...</span>
+            <span className="text-xs animate-pulse" style={{ color: 'var(--warning)' }}>运行中...</span>
           )}
           {workflowStatus === "paused" && (
-            <span className="text-xs text-orange-400 animate-pulse">已暂停</span>
+            <span className="text-xs animate-pulse" style={{ color: 'var(--warning)' }}>已暂停</span>
           )}
           {workflowStatus === "completed" && (
-            <span className="text-xs text-green-400">已完成</span>
+            <span className="text-xs" style={{ color: 'var(--success)' }}>已完成</span>
           )}
           {workflowStatus === "failed" && (
-            <span className="text-xs text-red-400">失败</span>
+            <span className="text-xs" style={{ color: 'var(--error)' }}>失败</span>
           )}
           <button
             onClick={startWorkflow}
             disabled={isDisabled}
-            className="text-xs bg-blue-600 text-white px-3 py-1 rounded disabled:opacity-50 disabled:cursor-not-allowed hover:bg-blue-500"
+            className="btn btn-primary text-xs disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {workflowStatus === "running" ? "运行中" : workflowStatus === "paused" ? "已暂停" : workflowStatus === "completed" ? "已完成" : "运行工作流"}
           </button>
@@ -318,7 +325,7 @@ export default function ProjectPage() {
         )}
         {activeTab === "monitor" && (
           <div className="absolute inset-0 top-10 flex items-center justify-center">
-            <span className="text-xs text-slate-500">监控面板（开发中）</span>
+            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>监控面板（开发中）</span>
           </div>
         )}
       </div>
