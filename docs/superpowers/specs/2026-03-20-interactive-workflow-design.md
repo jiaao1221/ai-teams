@@ -22,16 +22,26 @@
 
 ### 1.3 Chat API
 
+#### 消息存储
+
+现有 `messages` 表要求 `agentId` (NOT NULL) 和 `runId` (NOT NULL) 外键。brainstorming 聊天发生在工作流暂停期间，没有活跃的 agent。处理方式：
+
+- 工作流启动时，在进入 brainstorming 暂停前，先创建一条 `runId`（`WorkflowRunRepository.create()`）并创建一条角色为 `product_manager` 的合成 agent 记录（`name: "产品经理 (聊天)"`）
+- 聊天消息使用该 `runId` 和合成 `agentId` 存入 `messages` 表
+- 这样聊天记录自然绑定在 workflow run 上，数据模型一致
+
+#### API 端点
+
 新增 `POST /api/workflows/[id]/chat`:
 
 - 请求 body: `{ message: string }`
-- 后端从 DB 加载对话历史，附加用户消息，调用 LLM（product_manager system prompt），返回 AI 回复
-- 同时将用户消息和 AI 回复存入 `messages` 表
+- 后端从 DB 加载对话历史（按 `runId` 查 `messages` 表），附加用户消息，调用 LLM（product_manager system prompt），返回 AI 回复
+- 同时将用户消息和 AI 回复存入 `messages` 表（使用预创建的 `runId` 和 `agentId`）
 - LLM system prompt 引导 AI 一次只问一个问题，聚焦于模板所需信息
 
 新增 `GET /api/workflows/[id]/chat`:
 
-- 返回当前对话历史
+- 返回当前对话历史（按 `runId` 查 `messages` 表）
 
 ### 1.4 完成触发（双方协商）
 
@@ -50,6 +60,7 @@
 - 消息气泡式布局：AI 消息左对齐（teal 头像），用户消息右对齐
 - 底部固定输入框 + 发送按钮
 - 顶部常驻"生成设计文档"按钮（灰色），AI 发出 `[READY_TO_GENERATE]` 后变为高亮 teal
+- 前端 SSE 连接条件需从 `workflowStatus === "running"` 扩展为 `workflowStatus === "running" || workflowStatus === "paused"`，以接收 `brainstorm_chat_started` 和 `gate_waiting_human` 事件（同步修改 `src/hooks/use-sse.ts` 中的条件判断）
 
 ---
 
@@ -111,9 +122,9 @@ P0 (必须) / P1 (重要) / P2 (可选)
 改造后的门禁流程：
 
 1. **自动检查** — 结构校验 + LLM 评分 + 测试执行（如适用），生成 `GateEvalResult`
-2. **判断路径**：
-   - 全部自动检查失败（结构校验失败 AND 评分低于阈值 AND 测试失败）→ **自动打回**，不暂停，直接进入重试逻辑
-   - 非全部失败 → 工作流进入 `paused` 状态，gate 状态设为 `waiting_human`，发出 `gate_waiting_human` 事件
+2. **判断路径**（仅考虑该门禁适用的检查项，`runTests: false` 的门禁不计测试维度）：
+   - 所有适用检查项均失败（如：结构校验失败 AND 评分低于阈值；对于 `runTests: true` 的门禁还需 AND 测试失败）→ **自动打回**，不暂停，直接进入重试逻辑
+   - 任一适用检查项通过 → 工作流进入 `paused` 状态，gate 状态设为 `waiting_human`，发出 `gate_waiting_human` 事件
 3. **用户审批** — 前端弹出模态弹窗，展示自动检查详情
 4. **用户操作**：
    - 通过 → 工作流恢复，进入下一阶段
@@ -140,9 +151,17 @@ P0 (必须) / P1 (重要) / P2 (可选)
 
 | 字段 | 类型 | 说明 |
 |------|------|------|
-| `evalResult` | JSON (nullable) | 完整自动检查结果 |
+| `evalResult` | TEXT (nullable, JSON 序列化) | 完整自动检查结果 |
 | `humanDecision` | TEXT (nullable) | `approved` / `rejected` |
 | `humanFeedback` | TEXT (nullable) | 用户打回理由 |
+
+#### 迁移策略
+
+当前项目使用 SQLite + Drizzle ORM。schema 变更处理方式：
+
+- 在 `schema.ts` 中为 `gates` 表添加三个 nullable TEXT 列
+- 使用 Drizzle 的 `drizzle-kit push` 命令同步 schema 到 SQLite（适用于开发环境，无需手写 migration）
+- 生产环境部署时使用 `drizzle-kit generate` 生成 migration SQL 文件
 
 ### 3.4 工作流引擎改动
 
@@ -180,6 +199,15 @@ else:
 - 将 resolver 存储在一个进程级 Map（`pendingGates: Map<gateId, { resolve }>`)
 - approve/reject API 调用时查找对应 resolver 并调用
 - 同样的机制复用于 brainstorming chat 的暂停-恢复
+
+#### 服务器重启恢复
+
+进程级 Map 在服务器重启后丢失。恢复机制：
+
+- 服务器启动时，扫描 DB 中状态为 `paused` 的工作流和 `waiting_human` 的门禁
+- 对于 `waiting_human` 门禁：不需要重建 resolver，因为门禁状态已持久化在 DB 中。approve/reject API 被调用时，直接通过 DB 状态判断，然后重新启动 `WorkflowRunner.run()` 从暂停的阶段继续执行
+- 对于 brainstorming 暂停：同理，`/chat/generate` API 被调用时检查工作流状态为 `paused`，直接恢复执行
+- 即：API 端点不依赖内存中的 resolver，而是先检查 DB 状态，若工作流处于 `paused` 则直接启动 runner 从当前阶段继续
 
 ---
 
@@ -289,6 +317,7 @@ planning→implementing 和 implementing→finishing 的结构检查保持现有
 - `body::before` noise overlay 去除或降低（浅色背景下噪点不美观）
 - Phase/Gate node 组件中的 rgba 背景色调整
 - Monitor 日志区域配色适配
+- 各组件 JSX inline styles 中 hardcoded 的 `rgba(...)` 值（如 `project/[id]/page.tsx` 中的错误提示背景色 `rgba(248,113,113,0.1)` 等）需同步更新
 
 ### 6.3 不做暗色主题切换
 
@@ -330,3 +359,4 @@ planning→implementing 和 implementing→finishing 的结构检查保持现有
 | `src/app/layout.tsx` | 配色适配 |
 | `src/app/docs/page.tsx` | 配色适配 |
 | `src/components/docs/faq-accordion.tsx` | 配色适配 |
+| `src/hooks/use-sse.ts` | SSE 连接条件扩展，支持 `paused` 状态 |
