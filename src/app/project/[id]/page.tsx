@@ -110,6 +110,17 @@ export default function ProjectPage() {
     const res = await fetch(`/api/workflows/${project.workflowId}/run`, { method: "POST" });
     if (res.ok) {
       setWorkflowStatus("paused");
+      // runner.start() pauses at brainstorming immediately — switch to chat
+      setActiveTab("chat");
+      // Fetch initial chat state (SSE event was emitted before we connected)
+      try {
+        const chatRes = await fetch(`/api/workflows/${project.workflowId}/chat`);
+        if (chatRes.ok) {
+          const data = await chatRes.json();
+          setChatMessages(data.messages || []);
+          setReadyToGenerate(data.readyToGenerate || false);
+        }
+      } catch { /* ignore */ }
     } else {
       setRunning(false);
     }
@@ -223,7 +234,7 @@ export default function ProjectPage() {
                 const chatData = await chatRes.json();
                 setChatMessages(chatData.messages || []);
                 setReadyToGenerate(chatData.readyToGenerate || false);
-                if (chatData.messages?.length > 0) setActiveTab("chat");
+                setActiveTab("chat");
               }
             }
           }
