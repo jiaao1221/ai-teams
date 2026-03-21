@@ -9,7 +9,7 @@ import { DESIGN_DOC_TEMPLATE } from "@/lib/shared/doc-templates";
 
 const BRAINSTORM_SYSTEM_PROMPT = `You are a helpful product brainstorming assistant. Your job is to ask clarifying questions and gather enough information to generate a comprehensive design document. When you have gathered sufficient information, end your response with the marker [READY_TO_GENERATE] on the same line as your final message.`;
 
-const DEFAULT_MODEL = "claude-3-5-sonnet-20241022";
+const DEFAULT_MODEL = "claude-sonnet-4-6";
 
 export interface SendMessageInput {
   workflowId: string;
