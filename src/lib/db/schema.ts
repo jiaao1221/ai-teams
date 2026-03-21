@@ -4,7 +4,7 @@ export const projects = sqliteTable("projects", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
   description: text("description").notNull().default(""),
-  phase: text("phase", { enum: ["discovery", "brainstorming", "planning", "detailed_design", "implementing", "security_audit", "finishing", "delivery", "operations", "iteration"] }).notNull().default("brainstorming"),
+  phase: text("phase", { enum: ["brainstorming", "ui_design", "planning", "detailed_design", "implementing", "security_audit", "finishing", "delivery", "operations", "iteration"] }).notNull().default("brainstorming"),
   workflowId: text("workflow_id"),
   sandboxId: text("sandbox_id"),
   config: text("config", { mode: "json" }).notNull().default("{}"),
@@ -65,7 +65,7 @@ export const tasks = sqliteTable("tasks", {
 export const artifacts = sqliteTable("artifacts", {
   id: text("id").primaryKey(),
   projectId: text("project_id").notNull().references(() => projects.id),
-  type: text("type", { enum: ["spec", "plan", "code", "test", "review", "report"] }).notNull(),
+  type: text("type", { enum: ["spec", "plan", "code", "test", "review", "report", "ui_design"] }).notNull(),
   name: text("name").notNull(),
   content: text("content").notNull().default(""),
   contentRef: text("content_ref"),

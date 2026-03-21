@@ -11,7 +11,7 @@ interface CreateProjectInput {
 interface UpdateProjectInput {
   name?: string;
   description?: string;
-  phase?: "discovery" | "brainstorming" | "planning" | "detailed_design" | "implementing" | "security_audit" | "finishing" | "delivery" | "operations" | "iteration";
+  phase?: "brainstorming" | "ui_design" | "planning" | "detailed_design" | "implementing" | "security_audit" | "finishing" | "delivery" | "operations" | "iteration";
   workflowId?: string;
   sandboxId?: string | null;
   config?: Record<string, unknown>;

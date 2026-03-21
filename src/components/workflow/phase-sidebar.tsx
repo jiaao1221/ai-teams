@@ -1,8 +1,8 @@
 "use client";
 
 const PHASES = [
-  { key: "discovery", label: "产品发现", icon: "🔍" },
   { key: "brainstorming", label: "需求规格", icon: "📝" },
+  { key: "ui_design", label: "UI 设计", icon: "🎨" },
   { key: "planning", label: "架构设计", icon: "🏗️" },
   { key: "detailed_design", label: "详细设计", icon: "📐" },
   { key: "implementing", label: "开发", icon: "⚙️" },

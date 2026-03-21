@@ -15,28 +15,28 @@ import { CrossWorkflowTracker } from '@/lib/orchestrator/cross-workflow'
 import { PHASE_ORDER, GATE_TEMPLATES } from '@/lib/orchestrator/types'
 
 describe('Orchestrator Integration', () => {
-  it('full V2 workflow: discovery through finishing with security loop', () => {
+  it('full V2 workflow: brainstorming through finishing with security loop', () => {
     const graph = new PhaseGraph()
-    // 7-phase sequence: discovery → brainstorming → planning → detailed_design → implementing → security_audit → finishing
-    graph.addSequence(['discovery', 'brainstorming', 'planning', 'detailed_design', 'implementing', 'security_audit', 'finishing'])
+    // 10-phase sequence: brainstorming → ui_design → planning → detailed_design → implementing → security_audit → finishing → delivery → operations → iteration
+    graph.addSequence(['brainstorming', 'ui_design', 'planning', 'detailed_design', 'implementing', 'security_audit', 'finishing'])
     // conditional back-edge: security_audit --security_failed--> implementing
     graph.addConditionalEdge('security_audit', 'implementing', 'security_failed')
     const engine = new WorkflowEngine('wf-1', graph)
     const metrics = new MetricsCollector()
 
     engine.start()
-    metrics.startPhase('discovery')
-    expect(engine.getCurrentPhase()).toBe('discovery')
-
-    // discovery → brainstorming
-    engine.passGate()
-    metrics.endPhase('discovery')
     metrics.startPhase('brainstorming')
     expect(engine.getCurrentPhase()).toBe('brainstorming')
 
-    // brainstorming → planning
+    // brainstorming → ui_design
     engine.passGate()
     metrics.endPhase('brainstorming')
+    metrics.startPhase('ui_design')
+    expect(engine.getCurrentPhase()).toBe('ui_design')
+
+    // ui_design → planning
+    engine.passGate()
+    metrics.endPhase('ui_design')
     expect(engine.getCurrentPhase()).toBe('planning')
 
     // planning → detailed_design
@@ -197,7 +197,7 @@ describe('Orchestrator Integration', () => {
 
   it('PHASE_ORDER has 10 phases', () => {
     expect(PHASE_ORDER).toHaveLength(10)
-    expect(PHASE_ORDER[0]).toBe('discovery')
+    expect(PHASE_ORDER[0]).toBe('brainstorming')
     expect(PHASE_ORDER[9]).toBe('iteration')
   })
 

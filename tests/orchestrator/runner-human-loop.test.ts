@@ -101,7 +101,7 @@ describe("WorkflowRunner start/resume (human-in-the-loop)", () => {
       await runner.start(runId);
       const gates = gateRepo.findByWorkflow(workflowId);
       expect(gates.length).toBeGreaterThan(0);
-      expect(gates.some((g) => g.fromPhase === "brainstorming" && g.toPhase === "planning")).toBe(true);
+      expect(gates.some((g) => g.fromPhase === "brainstorming" && g.toPhase === "ui_design")).toBe(true);
     });
 
     it("does not create duplicate gate records on second call", async () => {
@@ -141,16 +141,17 @@ describe("WorkflowRunner start/resume (human-in-the-loop)", () => {
       expect(artifactRepo.findByProjectAndType(projectId, "spec")).toHaveLength(1);
     });
 
-    it("auto-passes and continues execution into later phases", async () => {
+    it("pauses for human review even when eval passes (brainstorming->ui_design is human-required)", async () => {
       await runner.start(runId);
       runner.setEvaluator(makeMockEvaluator(PASSING_EVAL));
-      const executeTask = vi.spyOn(runner as never, "executeTask").mockResolvedValue("phase output");
 
       await runner.resumeAfterBrainstorming(runId, validSpec);
 
-      expect(executeTask).toHaveBeenCalled();
-      expect(taskRepo.findByWorkflow(workflowId).some((task) => task.title.startsWith("planning:") && task.status === "completed")).toBe(true);
-      expect(artifactRepo.findByProjectAndType(projectId, "plan").length).toBeGreaterThan(0);
+      const gates = gateRepo.findByWorkflow(workflowId);
+      const bsGate = gates.find((g) => g.fromPhase === "brainstorming")!;
+      expect(bsGate.status).toBe("waiting_human");
+      expect(workflowRepo.findById(workflowId)?.status).toBe("paused");
+      expect(runRepo.findById(runId)?.status).toBe("paused");
     });
 
     it("pauses for human review when at least one applicable check passes", async () => {
@@ -168,17 +169,17 @@ describe("WorkflowRunner start/resume (human-in-the-loop)", () => {
       expect(waitingEvent?.payload).toMatchObject({ gateId: bsGate?.id });
     });
 
-    it("auto-rejects when allApplicableFailed=true and stays paused with feedback", async () => {
+    it("pauses for human review even when allApplicableFailed=true (brainstorming->ui_design is human-required)", async () => {
       await runner.start(runId);
       runner.setEvaluator(makeMockEvaluator(AUTO_REJECT_EVAL));
       await runner.resumeAfterBrainstorming(runId, validSpec);
       const gates = gateRepo.findByWorkflow(workflowId);
       const bsGate = gates.find((g) => g.fromPhase === "brainstorming");
-      expect(bsGate!.status).toBe("pending");
+      expect(bsGate!.status).toBe("waiting_human");
       expect(workflowRepo.findById(workflowId)?.status).toBe("paused");
       expect(runRepo.findById(runId)?.status).toBe("paused");
       const events = eventRepo.findByRun(runId);
-      expect(events.some((e) => e.type === "gate_auto_rejected")).toBe(true);
+      expect(events.some((e) => e.type === "gate_waiting_human")).toBe(true);
     });
   });
 

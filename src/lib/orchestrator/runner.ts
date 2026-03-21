@@ -26,9 +26,9 @@ export interface GateEvaluatorLike {
   evaluate(fromPhase: string, toPhase: string, content: string, projectDesc: string): Promise<GateEvalResult>;
 }
 
-const PHASE_ARTIFACT_TYPE: Record<string, "spec" | "plan" | "code" | "test" | "review" | "report"> = {
-  discovery: "spec",
+const PHASE_ARTIFACT_TYPE: Record<string, "spec" | "plan" | "code" | "test" | "review" | "report" | "ui_design"> = {
   brainstorming: "spec",
+  ui_design: "ui_design",
   planning: "plan",
   detailed_design: "plan",
   implementing: "code",
@@ -40,8 +40,8 @@ const PHASE_ARTIFACT_TYPE: Record<string, "spec" | "plan" | "code" | "test" | "r
 };
 
 const PHASE_TASK_DESCRIPTION: Record<string, string> = {
-  discovery: "Conduct market research, competitive analysis, and user persona definition. Output a PRD with Epic/Story/AC structure.",
   brainstorming: "Based on the project description, generate a concise requirements specification. Focus on key features, constraints, and success criteria.",
+  ui_design: "Based on the requirements specification, generate a high-fidelity UI prototype as a complete, self-contained HTML file with inline CSS. Include responsive layout, component hierarchy, color scheme, typography, and interactive states. Cover all key screens described in the requirements. The output MUST be a valid HTML document.",
   planning: "Based on the requirements specification, create architecture design with C4 diagrams, API contracts, data models, and technology selection.",
   detailed_design: "Create HLD/LLD documents, split requirements into SR/AR tasks with dependency DAG, and assign to engineers.",
   implementing: "Execute TDD cycle for assigned SR/AR: write failing test, implement minimal code, verify pass, commit.",
@@ -53,8 +53,8 @@ const PHASE_TASK_DESCRIPTION: Record<string, string> = {
 };
 
 const PHASE_LABELS: Record<string, string> = {
-  discovery: "调研",
   brainstorming: "头脑风暴",
+  ui_design: "UI 设计",
   planning: "规划",
   detailed_design: "详细设计",
   implementing: "开发",
@@ -163,7 +163,27 @@ export class WorkflowRunner {
     gate: { id: string; fromPhase: string; toPhase: string },
     content: string,
   ): Promise<void> {
+    const HUMAN_REQUIRED_GATES = new Set([
+      "brainstorming->ui_design",
+      "ui_design->planning",
+    ]);
+    const gateKey = `${gate.fromPhase}->${gate.toPhase}`;
+    const requiresHuman = HUMAN_REQUIRED_GATES.has(gateKey);
+
     if (!this.evaluator) {
+      if (requiresHuman) {
+        this.gateRepo.updateStatus(gate.id, "waiting_human");
+        this.workflowRepo.updateStatus(this.workflowId, "paused");
+        this.runRepo.updateStatus(runId, "paused");
+        this.projectRepo.update(this.projectId, { phase: gate.fromPhase as WorkflowPhase });
+        this.emitEvent(
+          runId,
+          "gate_waiting_human",
+          `Gate from ${gate.fromPhase} waiting for human review`,
+          { gateId: gate.id },
+        );
+        return;
+      }
       this.gateRepo.updateStatus(gate.id, "passed");
       this.workflowRepo.updateStatus(this.workflowId, "running");
       this.runRepo.updateStatus(runId, "running");
@@ -180,7 +200,7 @@ export class WorkflowRunner {
 
     this.gateRepo.updateEvalResult(gate.id, evalResult);
 
-    if (evalResult.passed) {
+    if (evalResult.passed && !requiresHuman) {
       this.gateRepo.updateStatus(gate.id, "passed");
       this.workflowRepo.updateStatus(this.workflowId, "running");
       this.runRepo.updateStatus(runId, "running");
@@ -188,7 +208,7 @@ export class WorkflowRunner {
       this.projectRepo.update(this.projectId, { phase: gate.toPhase as WorkflowPhase });
       this.emitEvent(runId, "gate_passed", `Gate from ${gate.fromPhase} auto-passed`);
       await this.continueFromPhase(runId, gate.toPhase as WorkflowPhase, content);
-    } else if (evalResult.allApplicableFailed) {
+    } else if (evalResult.allApplicableFailed && !requiresHuman) {
       this.workflowRepo.updateStatus(this.workflowId, "paused");
       this.runRepo.updateStatus(runId, "paused");
       this.projectRepo.update(this.projectId, { phase: gate.fromPhase as WorkflowPhase });
@@ -370,7 +390,7 @@ export class WorkflowRunner {
     try {
       this.ensureGateRecords(runId);
       this.emitEvent(runId, "workflow_started", "工作流开始运行");
-      await this.continueFromPhase(runId, "discovery");
+      await this.continueFromPhase(runId, "brainstorming");
     } catch (err) {
       this.engine.fail(String(err));
       this.workflowRepo.updateStatus(this.workflowId, "failed");

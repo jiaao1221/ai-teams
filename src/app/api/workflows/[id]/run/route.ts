@@ -11,7 +11,7 @@ import { GateRepository } from "@/lib/db/repositories/gate";
 import { ProjectRepository } from "@/lib/db/repositories/project";
 import { WorkflowEngine } from "@/lib/orchestrator/engine";
 import { WorkflowRunner } from "@/lib/orchestrator/runner";
-import { PhaseGraph } from "@/lib/orchestrator/phase-graph";
+import { buildDefaultGraph } from "@/lib/orchestrator/default-graph";
 import { createGateEvaluator } from "@/lib/orchestrator/create-gate-evaluator";
 
 export const runtime = "nodejs";
@@ -31,16 +31,6 @@ try {
   }
 } catch {}
 
-
-function buildDefaultGraph(): PhaseGraph {
-  const graph = new PhaseGraph()
-  graph.addSequence([
-    'discovery', 'brainstorming', 'planning', 'detailed_design',
-    'implementing', 'security_audit', 'finishing',
-  ])
-  graph.addConditionalEdge('security_audit', 'implementing', 'security_failed')
-  return graph
-}
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;

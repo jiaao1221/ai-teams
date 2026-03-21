@@ -54,10 +54,10 @@ const VALID_DOC = `# Test - 产品设计文档
 - 所有 P0 功能上线`;
 
 describe("GateEvaluator", () => {
-  it("passes brainstorming->planning gate with valid 8-section content", async () => {
+  it("passes brainstorming->ui_design gate with valid 8-section content", async () => {
     const provider = mockJudgeProvider(HIGH_SCORES);
     const evaluator = new GateEvaluator(provider, "test-model", null, "proj-1");
-    const result = await evaluator.evaluate("brainstorming", "planning", VALID_DOC, "Test project");
+    const result = await evaluator.evaluate("brainstorming", "ui_design", VALID_DOC, "Test project");
 
     expect(result.passed).toBe(true);
     expect(result.average).toBeCloseTo(3.67, 1);
@@ -69,7 +69,7 @@ describe("GateEvaluator", () => {
     const provider = mockJudgeProvider(HIGH_SCORES);
     const evaluator = new GateEvaluator(provider, "test-model", null, "proj-1");
     const result = await evaluator.evaluate(
-      "brainstorming", "planning",
+      "brainstorming", "ui_design",
       "## 1. 项目概述\nonly one section",
       "Test project",
     );
@@ -84,7 +84,7 @@ describe("GateEvaluator", () => {
     const provider = mockJudgeProvider(HIGH_SCORES);
     const evaluator = new GateEvaluator(provider, "test-model", null, "proj-1");
     const result = await evaluator.evaluate(
-      "brainstorming", "planning",
+      "brainstorming", "ui_design",
       "## 1. 项目概述\nsome content\n## 2. 用户故事 / 用例\n作为用户，我希望登录，以便使用系统。",
       "Test project",
     );
@@ -104,7 +104,7 @@ describe("GateEvaluator", () => {
       "作为用户，我希望能够登录，以便访问系统",
       "用户需要登录功能",
     );
-    const result = await evaluator.evaluate("brainstorming", "planning", docBadStories, "Test project");
+    const result = await evaluator.evaluate("brainstorming", "ui_design", docBadStories, "Test project");
 
     expect(result.passed).toBe(false);
     expect(result.structureErrors).toContain("用户故事章节缺少「作为...我希望...以便...」格式的故事");
@@ -117,7 +117,7 @@ describe("GateEvaluator", () => {
       /P0:.+\n.+P1:.+\n.+P2:.+/s,
       "- 高优先级\n- 中优先级\n- 低优先级",
     );
-    const result = await evaluator.evaluate("brainstorming", "planning", docBadPriority, "Test project");
+    const result = await evaluator.evaluate("brainstorming", "ui_design", docBadPriority, "Test project");
 
     expect(result.passed).toBe(false);
     expect(result.structureErrors).toContain("优先级章节缺少 P0/P1/P2 标记");
@@ -126,7 +126,7 @@ describe("GateEvaluator", () => {
   it("treats tests as non-applicable for brainstorming gates", async () => {
     const provider = mockJudgeProvider(LOW_SCORES);
     const evaluator = new GateEvaluator(provider, "test-model", null, "proj-1");
-    const result = await evaluator.evaluate("brainstorming", "planning", "## 1. 项目概述\nminimal", "Test project");
+    const result = await evaluator.evaluate("brainstorming", "ui_design", "## 1. 项目概述\nminimal", "Test project");
 
     expect(result.testResult).toBeUndefined();
   });
@@ -134,7 +134,7 @@ describe("GateEvaluator", () => {
   it("computes allApplicableFailed=true when all applicable checks fail", async () => {
     const provider = mockJudgeProvider(LOW_SCORES);
     const evaluator = new GateEvaluator(provider, "test-model", null, "proj-1");
-    const result = await evaluator.evaluate("brainstorming", "planning", "Just some random text", "Test project");
+    const result = await evaluator.evaluate("brainstorming", "ui_design", "Just some random text", "Test project");
 
     expect(result.passed).toBe(false);
     expect(result.allApplicableFailed).toBe(true);
@@ -144,7 +144,7 @@ describe("GateEvaluator", () => {
     const provider = mockJudgeProvider(HIGH_SCORES);
     const evaluator = new GateEvaluator(provider, "test-model", null, "proj-1");
     // Missing sections (structure fails) but high scores (score passes)
-    const result = await evaluator.evaluate("brainstorming", "planning", "## 1. 项目概述\nonly one section", "Test project");
+    const result = await evaluator.evaluate("brainstorming", "ui_design", "## 1. 项目概述\nonly one section", "Test project");
 
     expect(result.passed).toBe(false);
     expect(result.allApplicableFailed).toBe(false);
@@ -189,7 +189,7 @@ describe("GateEvaluator", () => {
     };
     const evaluator = new GateEvaluator(provider, "test-model", null, "proj-1");
     const result = await evaluator.evaluate(
-      "brainstorming", "planning",
+      "brainstorming", "ui_design",
       VALID_DOC,
       "Test project",
     );
@@ -201,7 +201,7 @@ describe("GateEvaluator", () => {
   it("fails when LLM scores are below threshold", async () => {
     const provider = mockJudgeProvider(LOW_SCORES);
     const evaluator = new GateEvaluator(provider, "test-model", null, "proj-1");
-    const result = await evaluator.evaluate("brainstorming", "planning", VALID_DOC, "Test project");
+    const result = await evaluator.evaluate("brainstorming", "ui_design", VALID_DOC, "Test project");
 
     expect(result.passed).toBe(false);
     expect(result.average).toBe(2);

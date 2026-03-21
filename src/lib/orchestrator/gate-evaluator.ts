@@ -27,7 +27,7 @@ interface GateSpec {
 }
 
 const GATE_SPECS: Record<string, GateSpec> = {
-  "brainstorming->planning": {
+  "brainstorming->ui_design": {
     structureChecks: (content: string) => {
       const errors: string[] = [];
       // Validate all 8 template sections
@@ -54,6 +54,22 @@ const GATE_SPECS: Record<string, GateSpec> = {
       "是否回应了项目目标 (1-5)",
       "需求是否可测试 (1-5)",
       "约束是否明确 (1-5)",
+    ],
+    threshold: 3.0,
+    runTests: false,
+  },
+  "ui_design->planning": {
+    structureChecks: (content: string) => {
+      const errors: string[] = [];
+      if (!/<html|<!doctype/i.test(content)) errors.push("缺少 HTML 结构");
+      if (!/<style|style=/i.test(content)) errors.push("缺少 CSS 样式定义");
+      if (content.length < 500) errors.push("UI 原型内容过短");
+      return errors;
+    },
+    judgeDimensions: [
+      "UI 布局是否完整覆盖需求中的关键页面 (1-5)",
+      "视觉设计是否专业且一致 (1-5)",
+      "交互流程是否清晰合理 (1-5)",
     ],
     threshold: 3.0,
     runTests: false,

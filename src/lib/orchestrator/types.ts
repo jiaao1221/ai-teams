@@ -1,6 +1,6 @@
 export type WorkflowPhase =
-  | 'discovery'
   | 'brainstorming'
+  | 'ui_design'
   | 'planning'
   | 'detailed_design'
   | 'implementing'
@@ -54,8 +54,8 @@ export interface PhaseTransition {
 }
 
 export const PHASE_ORDER: WorkflowPhase[] = [
-  'discovery',
   'brainstorming',
+  'ui_design',
   'planning',
   'detailed_design',
   'implementing',

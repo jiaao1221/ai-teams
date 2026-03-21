@@ -5,7 +5,7 @@ import { artifacts } from "../schema";
 
 interface CreateArtifactInput {
   projectId: string;
-  type: "spec" | "plan" | "code" | "test" | "review" | "report";
+  type: "spec" | "plan" | "code" | "test" | "review" | "report" | "ui_design";
   name: string;
   content?: string;
   contentRef?: string;
@@ -40,7 +40,7 @@ export class ArtifactRepository {
     return this.db.select().from(artifacts).where(eq(artifacts.projectId, projectId)).all();
   }
 
-  findByProjectAndType(projectId: string, type: "spec" | "plan" | "code" | "test" | "review" | "report") {
+  findByProjectAndType(projectId: string, type: "spec" | "plan" | "code" | "test" | "review" | "report" | "ui_design") {
     return this.db.select().from(artifacts)
       .where(and(eq(artifacts.projectId, projectId), eq(artifacts.type, type))).all();
   }

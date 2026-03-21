@@ -8,18 +8,18 @@ describe("WorkflowEngine", () => {
     expect(engine.getStatus()).toBe("idle");
   });
 
-  it("starts at discovery phase (V2 default)", () => {
+  it("starts at brainstorming phase (V2 default)", () => {
     const engine = new WorkflowEngine("wf1");
     engine.start();
-    expect(engine.getCurrentPhase()).toBe("discovery");
+    expect(engine.getCurrentPhase()).toBe("brainstorming");
     expect(engine.getStatus()).toBe("running");
   });
 
   it("advances phase when gate passes", () => {
     const engine = new WorkflowEngine("wf1");
     engine.start();
-    engine.passGate("discovery");
-    expect(engine.getCurrentPhase()).toBe("brainstorming");
+    engine.passGate("brainstorming");
+    expect(engine.getCurrentPhase()).toBe("ui_design");
   });
 
   it("pauses and resumes", () => {
@@ -34,8 +34,8 @@ describe("WorkflowEngine", () => {
   it("completes after finishing phase", () => {
     const engine = new WorkflowEngine("wf1");
     engine.start();
-    engine.passGate("discovery");
     engine.passGate("brainstorming");
+    engine.passGate("ui_design");
     engine.passGate("planning");
     engine.passGate("detailed_design");
     engine.passGate("implementing");
@@ -52,7 +52,7 @@ describe("WorkflowEngine", () => {
     const events: string[] = [];
     engine.on("phase_changed", (phase) => events.push(phase));
     engine.start();
-    engine.passGate("discovery");
-    expect(events).toContain("brainstorming");
+    engine.passGate("brainstorming");
+    expect(events).toContain("ui_design");
   });
 });

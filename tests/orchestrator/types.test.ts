@@ -11,8 +11,8 @@ import {
 describe('WorkflowPhase', () => {
   it('includes all V2 phases in correct order', () => {
     expect(PHASE_ORDER).toEqual([
-      'discovery',
       'brainstorming',
+      'ui_design',
       'planning',
       'detailed_design',
       'implementing',

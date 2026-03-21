@@ -6,8 +6,8 @@ import { PhaseNode } from "./nodes/phase-node";
 import { GateNode } from "./nodes/gate-node";
 
 const PHASE_LABELS: Record<string, string> = {
-  discovery: "产品发现",
   brainstorming: "需求规格",
+  ui_design: "UI 设计",
   planning: "架构设计",
   detailed_design: "详细设计",
   implementing: "开发",
@@ -34,7 +34,7 @@ interface Props {
   onGateClick?: (gate: GateData) => void;
 }
 
-const PHASES = ["discovery", "brainstorming", "planning", "detailed_design", "implementing", "security_audit", "finishing", "delivery", "operations", "iteration"];
+const PHASES = ["brainstorming", "ui_design", "planning", "detailed_design", "implementing", "security_audit", "finishing", "delivery", "operations", "iteration"];
 
 export function WorkflowCanvas({ currentPhase, workflowStatus, gates = [], onGateClick }: Props) {
   const nodeTypes = useMemo(() => ({ phase: PhaseNode, gate: GateNode }), []);
