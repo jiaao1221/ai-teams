@@ -25,6 +25,7 @@
     "@anthropic-ai/claude-agent-sdk": "^0.2.81",
     "@anthropic-ai/sdk": "^0.80.0",
     "@google/generative-ai": "^0.24.1",
+    "@octokit/rest": "^22.0.1",
     "@xyflow/react": "^12.10.1",
     "better-sqlite3": "^12.8.0",
     "dockerode": "^4.0.9",
