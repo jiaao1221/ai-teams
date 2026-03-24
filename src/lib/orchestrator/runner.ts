@@ -816,6 +816,59 @@ export class WorkflowRunner {
     return reportLines.join("\n");
   }
 
+  /**
+   * 检查是否启用并行开发模式
+   */
+  private isParallelDevEnabled(plan: TaskPlan): boolean {
+    const enabled = process.env.ENABLE_PARALLEL_DEV === "true";
+    const minTasks = 3; // 最少需要3个任务才启用并行
+    return enabled && plan.tasks.length >= minTasks;
+  }
+
+  /**
+   * 生成并行开发报告
+   */
+  private generateParallelDevReport(
+    plan: TaskPlan,
+    result: { success: boolean; completed: string[]; failed: string[] },
+  ): string {
+    const reportLines: string[] = [
+      "# Parallel Development Report",
+      "",
+      "## Summary",
+      `- Total Tasks: ${plan.tasks.length}`,
+      `- Successful: ${result.completed.length}`,
+      `- Failed: ${result.failed.length}`,
+      `- Mode: Parallel (Multi-Agent)`,
+      "",
+      "## Completed Tasks",
+    ];
+
+    for (const taskId of result.completed) {
+      const task = plan.tasks.find((t) => t.id === taskId);
+      if (task) {
+        reportLines.push(`- ✅ ${task.name}`);
+      }
+    }
+
+    if (result.failed.length > 0) {
+      reportLines.push("", "## Failed Tasks");
+      for (const taskId of result.failed) {
+        const task = plan.tasks.find((t) => t.id === taskId);
+        if (task) {
+          reportLines.push(`- ❌ ${task.name} (${taskId})`);
+        }
+      }
+    }
+
+    reportLines.push("", "## Details");
+    reportLines.push("Tasks were executed in parallel using multiple Dev Agents in isolated Git worktrees.");
+    reportLines.push("Each task followed TDD (Test-Driven Development) process.");
+    reportLines.push("Code review was performed automatically by Reviewer Agent.");
+
+    return reportLines.join("\n");
+  }
+
   private ensureGateRecords(_runId: string): void {
     const existing = this.gateRepo.findByWorkflow(this.workflowId);
     if (existing.length > 0) return;

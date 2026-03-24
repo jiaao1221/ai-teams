@@ -123,10 +123,10 @@ export class ParallelDevTaskRepository {
   private parseRow(row: typeof parallelDevTasks.$inferSelect) {
     return {
       ...row,
-      targetFiles: JSON.parse(row.targetFiles),
-      dependencies: JSON.parse(row.dependencies),
-      requiredCapabilities: JSON.parse(row.requiredCapabilities),
-      reviewResult: row.reviewResult ? JSON.parse(row.reviewResult) : undefined,
+      targetFiles: JSON.parse(row.targetFiles as string) as string[],
+      dependencies: JSON.parse(row.dependencies as string) as string[],
+      requiredCapabilities: JSON.parse(row.requiredCapabilities as string) as string[],
+      reviewResult: row.reviewResult ? JSON.parse(row.reviewResult as string) as unknown : undefined,
     };
   }
 }
