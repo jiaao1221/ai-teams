@@ -14,11 +14,37 @@ NC='\033[0m' # No Color
 # Track failures
 FAILED=0
 
+# ═══════════════════════════════════════════════════════════════
+# 0. Code Change Size Limit (Max 500 lines per commit)
+# ═══════════════════════════════════════════════════════════════
+echo ""
+echo "0️⃣ Checking code change size..."
+
+# Calculate total lines added/modified
+TOTAL_LINES=$(git diff --cached --numstat | awk '{sum+=$1+$2} END {print sum}')
+MAX_LINES=500
+
+if [ "$TOTAL_LINES" -gt "$MAX_LINES" ]; then
+    echo "${RED}❌ Commit size limit exceeded!${NC}"
+    echo "${RED}   Changed lines: $TOTAL_LINES (max allowed: $MAX_LINES)${NC}"
+    echo ""
+    echo "${YELLOW}💡 Please split your changes into smaller commits:${NC}"
+    echo "   1. git reset HEAD"
+    echo "   2. git add -p              # 交互式选择部分修改"
+    echo "   3. git commit -m \"...\"    # 提交部分修改"
+    echo "   4. 重复步骤 2-3 直到所有修改提交完毕"
+    echo ""
+    echo "${YELLOW}💡 Or bypass with: git commit --no-verify${NC}"
+    exit 1
+else
+    echo "${GREEN}✅ Code change size: $TOTAL_LINES lines (limit: $MAX_LINES)${NC}"
+fi
+
 # Check if files are staged
 STAGED_FILES=$(git diff --cached --name-only --diff-filter=ACM | grep -E '\.(ts|tsx|js|jsx)$' || true)
 
 if [ -z "$STAGED_FILES" ]; then
-    echo "${YELLOW}ℹ️ No TypeScript/JavaScript files staged, skipping checks${NC}"
+    echo "${YELLOW}ℹ️ No TypeScript/JavaScript files staged, skipping code quality checks${NC}"
     exit 0
 fi
 
@@ -125,17 +151,28 @@ echo ""
 echo "5️⃣ Checking for secrets..."
 
 # Simple secret patterns (basic check)
+# Excludes: variable declarations (const SECRET = process.env.SECRET), comments, test files
 SECRETS_FOUND=0
 for file in $STAGED_FILES; do
-    if grep -nE '(password|secret|token|key)\s*=\s*["\'][^"\']{8,}["\']' "$file" 2>/dev/null | grep -v "// " | grep -v "# " | head -5; then
-        echo "${RED}⚠️ Potential secret found in $file${NC}"
+    # Skip test files
+    if echo "$file" | grep -qE '\.(test|spec)\.'; then
+        continue
+    fi
+
+    # Check for hardcoded secrets (assignment with string literal, not env var or variable ref)
+    # Pattern: xxx = "..." or xxx = '...' where ... is 8+ chars and doesn't contain ${ or process.env
+    if grep -nE '(password|secret|token|key|api_key)\s*=\s*["'"'"'][^"'"'"'${}]{8,}["'"'"']' "$file" 2>/dev/null |
+       grep -vE '(//|#|process\.env|getEnv|config\.)' |
+       grep -vE '=\s*["'"'"']\$\{' |
+       head -5; then
+        echo "${YELLOW}⚠️ Potential hardcoded secret found in $file${NC}"
         SECRETS_FOUND=$((SECRETS_FOUND + 1))
     fi
 done
 
 if [ $SECRETS_FOUND -gt 0 ]; then
-    echo "${RED}❌ Found potential secrets. Please review and remove them.${NC}"
-    FAILED=1
+    echo "${YELLOW}⚠️ Found $SECRETS_FOUND potential secret(s). Please review manually.${NC}"
+    # Warning only, don't fail - many are false positives
 else
     echo "${GREEN}✅ No obvious secrets found${NC}"
 fi

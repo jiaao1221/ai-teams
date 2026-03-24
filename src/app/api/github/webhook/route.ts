@@ -60,6 +60,11 @@ export async function POST(req: NextRequest): Promise<Response> {
       await handlePullRequestEvent(payload)
     }
 
+    // 4. 处理 CI 检查完成事件 - Agent 感知失败原因
+    if (event === 'check_run') {
+      await handleCheckRunEvent(payload)
+    }
+
     return Response.json({ success: true })
   } catch (err) {
     console.error('Webhook handler error:', err)
@@ -119,6 +124,57 @@ async function handlePullRequestEvent(payload: Record<string, unknown>): Promise
   await integration.submitReviewToPR(prNumber, result)
 
   console.log(`Review completed for PR #${prNumber}: ${result.passed ? 'PASSED' : 'FAILED'}`)
+}
+
+/**
+ * 处理 CI 检查运行事件 - Agent 感知失败原因
+ */
+async function handleCheckRunEvent(payload: Record<string, unknown>): Promise<void> {
+  const checkRun = payload.check_run as Record<string, unknown> | undefined
+  if (!checkRun) return
+
+  const status = checkRun.status as string
+  if (status !== 'completed') return // 只处理完成的检查
+
+  const conclusion = checkRun.conclusion as string
+  const name = checkRun.name as string
+
+  // 获取关联的 PR
+  const prs = (checkRun.pull_requests as Array<Record<string, unknown>>) || []
+  if (prs.length === 0) return
+
+  const prNumber = prs[0].number as number
+  const repo = (payload.repository as Record<string, unknown>)?.name as string
+  const owner = ((payload.repository as Record<string, unknown>)?.owner as Record<string, unknown>)?.login as string
+
+  console.log(`Check run "${name}" completed for PR #${prNumber}: ${conclusion}`)
+
+  // 检查失败时，分析原因
+  if (conclusion === 'failure' || conclusion === 'cancelled') {
+    const integration = createGitHubIntegration(
+      new TeamsOrchestrator({ enableRealAgents: true }),
+      GITHUB_TOKEN || '',
+      repo,
+      owner
+    )
+
+    // 获取详细的失败分析
+    const analysis = await integration.analyzeCIFailure(prNumber)
+
+    console.log(`CI Failure Analysis for PR #${prNumber}:`)
+    console.log(`  Can auto-fix: ${analysis.canAutoFix}`)
+
+    for (const issue of analysis.issues) {
+      console.log(`  - [${issue.check}] ${issue.reason}`)
+      console.log(`    Suggestion: ${issue.suggestion}`)
+    }
+
+    // 如果支持自动修复，可以触发自动修复流程
+    if (analysis.canAutoFix) {
+      console.log(`Triggering auto-fix for PR #${prNumber}`)
+      // TODO: 触发 agent 自动修复流程
+    }
+  }
 }
 
 /**

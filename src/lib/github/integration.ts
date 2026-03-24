@@ -349,6 +349,136 @@ export class GitHubCodeReviewIntegration {
       throw new Error(`Failed to create status: ${response.statusText}`)
     }
   }
+
+  /**
+   * 获取 PR 的 GitHub Actions 检查运行结果
+   * Agent 可以通过此方法感知 CI 失败原因
+   */
+  async getCheckRuns(prNumber: number): Promise<{
+    total: number
+    passed: number
+    failed: number
+    pending: number
+    details: Array<{
+      name: string
+      status: string
+      conclusion: string | null
+      output: string
+      url: string
+    }>
+  }> {
+    // 1. 获取 PR 的最新 commit SHA
+    const prResponse = await fetch(
+      `https://api.github.com/repos/${this.owner}/${this.repo}/pulls/${prNumber}`,
+      {
+        headers: {
+          Authorization: `Bearer ${this.githubToken}`,
+          Accept: 'application/vnd.github.v3+json',
+        },
+      }
+    )
+
+    if (!prResponse.ok) {
+      throw new Error(`Failed to get PR: ${prResponse.statusText}`)
+    }
+
+    const pr = (await prResponse.json()) as { head: { sha: string } }
+    const sha = pr.head.sha
+
+    // 2. 获取检查运行结果
+    const checksResponse = await fetch(
+      `https://api.github.com/repos/${this.owner}/${this.repo}/commits/${sha}/check-runs`,
+      {
+        headers: {
+          Authorization: `Bearer ${this.githubToken}`,
+          Accept: 'application/vnd.github.v3+json',
+        },
+      }
+    )
+
+    if (!checksResponse.ok) {
+      throw new Error(`Failed to get check runs: ${checksResponse.statusText}`)
+    }
+
+    const checks = (await checksResponse.json()) as {
+      check_runs: Array<{
+        name: string
+        status: string
+        conclusion: string | null
+        output: { title?: string; summary?: string }
+        html_url: string
+      }>
+    }
+
+    // 3. 统计结果
+    const details = checks.check_runs.map(run => ({
+      name: run.name,
+      status: run.status,
+      conclusion: run.conclusion,
+      output: `${run.output.title || ''}\n${run.output.summary || ''}`,
+      url: run.html_url,
+    }))
+
+    const passed = details.filter(d => d.conclusion === 'success').length
+    const failed = details.filter(d => d.conclusion === 'failure' || d.conclusion === 'cancelled').length
+    const pending = details.filter(d => d.status !== 'completed').length
+
+    return {
+      total: details.length,
+      passed,
+      failed,
+      pending,
+      details,
+    }
+  }
+
+  /**
+   * 分析 CI 失败原因并提供修复建议
+   */
+  async analyzeCIFailure(prNumber: number): Promise<{
+    canAutoFix: boolean
+    issues: Array<{
+      check: string
+      reason: string
+      suggestion: string
+    }>
+  }> {
+    const checks = await this.getCheckRuns(prNumber)
+
+    const issues = checks.details
+      .filter(d => d.conclusion === 'failure')
+      .map(d => {
+        // 根据检查名称分析失败原因
+        let suggestion = '请查看详细日志并手动修复'
+
+        if (d.name.includes('Code Quality')) {
+          suggestion = '运行 `npm run lint:fix` 自动修复 ESLint 错误，然后提交修改'
+        } else if (d.name.includes('Test')) {
+          suggestion = '运行 `npm test` 查看失败的测试，修复后重新提交'
+        } else if (d.name.includes('Build')) {
+          suggestion = '运行 `npm run build` 查看构建错误，修复 TypeScript 或配置问题'
+        } else if (d.name.includes('Security')) {
+          suggestion = '运行 `npm audit` 查看安全漏洞，执行 `npm audit fix` 或手动更新依赖'
+        } else if (d.name.includes('Prettier')) {
+          suggestion = '运行 `npx prettier --write .` 格式化代码后重新提交'
+        }
+
+        return {
+          check: d.name,
+          reason: d.output.trim() || '检查失败，详情见日志',
+          suggestion,
+        }
+      })
+
+    // 判断是否可以自动修复
+    const canAutoFix = issues.every(i =>
+      i.check.includes('Code Quality') ||
+      i.check.includes('Prettier') ||
+      (i.check.includes('Security') && !i.reason.includes('critical'))
+    )
+
+    return { canAutoFix, issues }
+  }
 }
 
 /**
