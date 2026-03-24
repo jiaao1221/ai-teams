@@ -2,14 +2,12 @@ import { TeamsScheduler, createDevTask } from './scheduler'
 import { AgentPool } from './agent-pool'
 import { DashboardStore } from './dashboard-store'
 import { ReviewerAgent } from './reviewer'
-import { DevAgent } from './dev-agent'
 import { ClaudeDevAgent } from './claude-dev-agent'
 import { WorktreeManager } from './worktree-manager'
 import type {
   DevTask,
   AgentConfig,
   AgentState,
-  TaskStatus,
   ReviewResult,
   CreateDevTaskOptions,
 } from './types'
@@ -162,14 +160,9 @@ export class TeamsOrchestrator {
     this.emit('taskStatusChanged', { taskId, status: 'reviewing' })
   }
 
-  async reviewTask(taskId: string, files: { path: string; content: string }[]): Promise<ReviewResult> {
-    const result = await this.reviewer.review({ taskId, files })
-
-    this.emit('reviewCompleted', { taskId, result })
-
-    return result
-  }
-
+  /**
+   * 提交审核结果（人工或自动）
+   */
   submitReview(taskId: string, result: ReviewResult): boolean {
     const task = this.scheduler.getTask(taskId)
     if (!task) return false
@@ -329,7 +322,7 @@ export class TeamsOrchestrator {
     }
   }
 
-  // 使用 Claude Code Agent + Worktree 执行任务
+  // 使用 Claude Code Agent + Worktree 执行任务（带强制审核闭环）
   private async executeTaskWithAgent(task: DevTask, agentState: AgentState): Promise<void> {
     // 1. 创建隔离的 worktree
     let worktreePath: string
@@ -349,62 +342,195 @@ export class TeamsOrchestrator {
       this.claudeDevAgents.set(agentState.id, devAgent)
     }
 
-    try {
-      // 3. 执行开发任务
-      console.log(`[${agentState.id}] Starting development for ${task.id}: ${task.title}`)
-      const result = await devAgent.executeTask(task)
+    // 3. 执行开发任务（可能带重试）
+    const maxRetries = task.maxRetries
+    let attemptNumber = task.currentAttempt + 1
 
-      if (result.success) {
+    while (attemptNumber <= maxRetries) {
+      try {
+        console.log(`[${agentState.id}] Starting development for ${task.id}: ${task.title} (attempt ${attemptNumber}/${maxRetries})`)
+
+        // 执行开发任务
+        let devResult: { success: boolean; changedFiles: string[]; testPassed: boolean; buildPassed: boolean; summary: string; error?: string; worktreePath?: string }
+
+        if (task.lastReviewResult && attemptNumber > 1) {
+          // 重试：带上审核意见
+          console.log(`[${agentState.id}] Retrying ${task.id} with review feedback`)
+          devResult = await devAgent.executeRetryTask(
+            task,
+            task.lastReviewResult,
+            attemptNumber,
+            maxRetries
+          )
+        } else {
+          // 首次执行
+          devResult = await devAgent.executeTask(task)
+        }
+
+        if (!devResult.success) {
+          // 开发失败，检查是否重试
+          if (attemptNumber < maxRetries) {
+            console.log(`[${agentState.id}] Development failed for ${task.id}, will retry (${attemptNumber}/${maxRetries})`)
+            attemptNumber++
+            continue
+          }
+          console.log(`[${agentState.id}] Development failed for ${task.id} after ${maxRetries} attempts`)
+          this.failTask(task.id, devResult.error || 'Development failed')
+          return
+        }
+
         console.log(`[${agentState.id}] Development completed for ${task.id}`)
 
         // 4. 获取修改的文件进行审查
         const changedFiles = this.worktreeManager.getChangedFiles(agentState.id)
 
-        if (changedFiles.length > 0) {
-          // 5. 进入审查阶段
-          this.startReview(task.id)
+        if (changedFiles.length === 0) {
+          // 没有文件修改
+          if (attemptNumber < maxRetries) {
+            console.log(`[${agentState.id}] No files modified for ${task.id}, will retry (${attemptNumber}/${maxRetries})`)
+            attemptNumber++
+            continue
+          }
+          this.failTask(task.id, 'No files were modified')
+          return
+        }
 
-          // 6. 执行自动审查
-          const reviewResult = await this.reviewTask(task.id, changedFiles)
+        // 5. 进入审查阶段（强制审核）
+        this.startReview(task.id)
 
-          if (reviewResult.passed) {
-            // 7. 审查通过，尝试合并代码
-            console.log(`[${agentState.id}] Review passed, merging ${task.id}`)
-            const mergeResult = this.worktreeManager.mergeWorktree(agentState.id, task.id)
+        // 6. 执行自动审查
+        const reviewResult = await this.reviewTask(task.id, changedFiles, task)
 
-            if (mergeResult.success) {
-              this.completeTask(task.id)
-            } else if (mergeResult.conflict) {
-              // 代码冲突，打回重新修改
-              console.log(`[${agentState.id}] Merge conflict for ${task.id}, sending back for rework`)
-              this.failTask(task.id, `代码冲突：${mergeResult.errorMessage}。请基于最新主分支重新修改。`)
-              // 注意：不清理 worktree，让 Agent 可以在原工作区继续修改
-            } else {
-              // 其他合并错误
-              console.log(`[${agentState.id}] Merge failed for ${task.id}: ${mergeResult.errorMessage}`)
-              this.failTask(task.id, `合并失败：${mergeResult.errorMessage}`)
+        if (reviewResult.passed) {
+          // 7. 审查通过，尝试合并代码
+          console.log(`[${agentState.id}] Review passed, merging ${task.id}`)
+          const mergeResult = this.worktreeManager.mergeWorktree(agentState.id, task.id)
+
+          if (mergeResult.success) {
+            this.completeTask(task.id)
+            return
+          } else if (mergeResult.conflict) {
+            // 代码冲突，打回重新修改
+            console.log(`[${agentState.id}] Merge conflict for ${task.id}, sending back for rework`)
+            if (attemptNumber < maxRetries) {
+              attemptNumber++
+              continue
             }
+            this.failTask(task.id, `代码冲突：${mergeResult.errorMessage}。请基于最新主分支重新修改。`)
+            return
           } else {
-            // 审查失败，返回修改
-            console.log(`[${agentState.id}] Review failed for ${task.id}`)
-            this.failTask(task.id, `Review failed: ${reviewResult.summary}`)
+            // 其他合并错误
+            console.log(`[${agentState.id}] Merge failed for ${task.id}: ${mergeResult.errorMessage}`)
+            if (attemptNumber < maxRetries) {
+              attemptNumber++
+              continue
+            }
+            this.failTask(task.id, `合并失败：${mergeResult.errorMessage}`)
+            return
           }
         } else {
-          // 没有文件修改，视为失败
-          this.failTask(task.id, 'No files were modified')
+          // 8. 审查失败，保存审核结果并检查是否重试
+          console.log(`[${agentState.id}] Review failed for ${task.id}: ${reviewResult.summary}`)
+
+          // 保存审核结果到任务
+          task.lastReviewResult = reviewResult
+          task.currentAttempt = attemptNumber
+
+          if (attemptNumber < maxRetries) {
+            console.log(`[${agentState.id}] Will retry ${task.id} with review feedback (${attemptNumber}/${maxRetries})`)
+            attemptNumber++
+            continue
+          } else {
+            // 超过最大重试次数，标记为失败
+            console.log(`[${agentState.id}] Max retries exceeded for ${task.id}, marking as failed`)
+            this.failTaskWithReview(task.id, reviewResult)
+            return
+          }
         }
-      } else {
-        // 开发失败
-        console.log(`[${agentState.id}] Development failed for ${task.id}: ${result.error}`)
-        this.failTask(task.id, result.error || 'Development failed')
+      } catch (err) {
+        console.error(`[${agentState.id}] Task ${task.id} execution failed on attempt ${attemptNumber}:`, err)
+        if (attemptNumber < maxRetries) {
+          attemptNumber++
+          continue
+        }
+        this.failTask(task.id, String(err))
+        return
       }
-    } catch (err) {
-      console.error(`[${agentState.id}] Task ${task.id} execution failed:`, err)
-      this.failTask(task.id, String(err))
-    } finally {
-      // 可选：清理 worktree（或保留用于调试）
-      // this.worktreeManager.removeWorktree(agentState.id)
     }
+
+    // 可选：清理 worktree（或保留用于调试）
+    // this.worktreeManager.removeWorktree(agentState.id)
+  }
+
+  /**
+   * 执行审核任务（增强版，带任务信息）
+   */
+  async reviewTask(
+    taskId: string,
+    files: { path: string; content: string }[],
+    task?: DevTask
+  ): Promise<ReviewResult> {
+    const input = task
+      ? {
+          taskId,
+          taskTitle: task.title,
+          taskDescription: task.description,
+          files,
+        }
+      : {
+          taskId,
+          taskTitle: taskId,
+          taskDescription: '',
+          files,
+        }
+
+    const result = await this.reviewer.review(input)
+
+    this.emit('reviewCompleted', { taskId, result })
+
+    return result
+  }
+
+  /**
+   * 标记任务失败（带审核结果）
+   */
+  failTaskWithReview(taskId: string, reviewResult: ReviewResult): void {
+    const task = this.scheduler.getTask(taskId)
+    if (!task) return
+
+    const previousAgent = task.assignedAgent
+
+    // 保存审核结果
+    task.lastReviewResult = reviewResult
+
+    // 记录失败尝试
+    task.attempts.push({
+      agentId: previousAgent || 'unknown',
+      startedAt: new Date(),
+      completedAt: new Date(),
+      outcome: 'review_rejected',
+      errorMessage: reviewResult.summary,
+      reviewResult,
+    })
+
+    this.scheduler.markFailed(taskId, `Review failed after ${task.currentAttempt} attempts: ${reviewResult.summary}`)
+
+    // 释放Agent
+    if (previousAgent) {
+      this.agentPool.releaseTask(previousAgent, taskId)
+      const agent = this.agentPool.get(previousAgent)
+      if (agent) {
+        this.store.updateAgentStatus(agent.id, agent.status, agent.currentTasks)
+      }
+    }
+
+    this.store.updateTaskStatus(taskId, 'failed', `审核未通过（已重试${task.currentAttempt}次）: ${reviewResult.summary}`)
+    this.emit('taskStatusChanged', {
+      taskId,
+      status: 'failed',
+      reason: 'max_retries_exceeded',
+      reviewResult,
+    })
   }
 
   // 获取 worktree 管理器（用于外部访问）

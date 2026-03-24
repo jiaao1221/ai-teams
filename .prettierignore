@@ -1,0 +1,32 @@
+# Build output
+.next/
+dist/
+build/
+
+# Dependencies
+node_modules/
+
+# Database
+data/
+*.db
+
+# Logs
+*.log
+
+# Coverage
+coverage/
+
+# Lock files
+package-lock.json
+yarn.lock
+pnpm-lock.yaml
+
+# Generated files
+drizzle/
+.claude/
+
+# Misc
+.git/
+.husky/_/
+*.min.js
+*.min.css

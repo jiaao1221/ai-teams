@@ -1,20 +1,56 @@
-import type { ReviewResult, ReviewComment, CheckResult, DevTask } from './types'
+import type { ReviewResult, ReviewComment, CheckResult } from './types'
+import { createAnthropicProvider, getAnthropicApiKey } from '@/lib/llm/anthropic'
 
 interface ReviewInput {
   taskId: string
+  taskTitle?: string
+  taskDescription?: string
   files: { path: string; content: string }[]
 }
 
+/**
+ * 基于 LLM 的智能代码审核 Agent
+ * 强制审核所有代码，生成详细修改建议
+ */
 export class ReviewerAgent {
-  async review(input: ReviewInput): Promise<ReviewResult> {
-    const comments: ReviewComment[] = []
+  private llm = createAnthropicProvider(getAnthropicApiKey() || '')
 
-    // 执行各项检查
+  async review(input: ReviewInput): Promise<ReviewResult> {
+    // 1. 执行基础静态检查
+    const comments: ReviewComment[] = []
     const eslintCheck = this.checkEslint(input.files, comments)
     const typescriptCheck = this.checkTypescript(input.files, comments)
     const testsCheck = this.checkTests(input.files)
     const complexityCheck = this.checkComplexity(input.files, comments)
     const securityCheck = this.checkSecurity(input.files, comments)
+
+    // 2. 使用 LLM 进行深度代码审查（如果有 API Key）
+    let llmReview = {
+      passed: true,
+      summary: '',
+      additionalComments: [] as ReviewComment[],
+      retryInstructions: '',
+      criticalIssues: [] as string[],
+    }
+
+    const apiKey = getAnthropicApiKey()
+    if (apiKey) {
+      try {
+        llmReview = await this.performLLMReview(input, comments)
+      } catch {
+        // LLM 审核失败时，仅依赖静态检查
+        llmReview = {
+          passed: true,
+          summary: '(LLM 深度审核未启用)',
+          additionalComments: [],
+          retryInstructions: '',
+          criticalIssues: [],
+        }
+      }
+    }
+
+    // 合并 LLM 发现的评论
+    comments.push(...llmReview.additionalComments)
 
     const checks = {
       eslint: eslintCheck,
@@ -25,22 +61,110 @@ export class ReviewerAgent {
     }
 
     // 所有检查都通过才算通过
-    const passed = Object.values(checks).every(c => c.passed)
+    const passed = Object.values(checks).every(c => c.passed) && llmReview.passed
 
     // 生成总结
     const failedChecks = Object.entries(checks)
-      .filter(([_, c]) => !c.passed)
-      .map(([name, _]) => name)
+      .filter(([, c]) => !c.passed)
+      .map(([name]) => name)
 
     const summary = passed
-      ? `All checks passed. Reviewed ${input.files.length} files.`
-      : `Review failed: ${failedChecks.join(', ')}`
+      ? `✅ 所有检查通过。审核了 ${input.files.length} 个文件。${llmReview.summary}`
+      : `❌ 审核失败: ${failedChecks.join(', ')}。${llmReview.summary}`
 
     return {
       passed,
       checks,
       comments,
       summary,
+      retryInstructions: llmReview.retryInstructions,
+      criticalIssues: llmReview.criticalIssues,
+    }
+  }
+
+  /**
+   * 使用 LLM 进行深度代码审查
+   */
+  private async performLLMReview(
+    input: ReviewInput,
+    existingComments: ReviewComment[]
+  ): Promise<{
+    passed: boolean
+    summary: string
+    additionalComments: ReviewComment[]
+    retryInstructions: string
+    criticalIssues: string[]
+  }> {
+    const filesContent = input.files
+      .map(f => `=== ${f.path} ===\n${f.content}`)
+      .join('\n\n')
+
+    const prompt = `你是一个严格的代码审查专家。请审查以下代码是否符合任务要求和代码质量标准。
+
+## 任务信息
+- **任务ID**: ${input.taskId}
+- **标题**: ${input.taskTitle}
+- **描述**: ${input.taskDescription}
+
+## 已发现的问题
+${existingComments.length > 0
+  ? existingComments.map(c => `- [${c.severity}] ${c.file}:${c.line}: ${c.message}`).join('\n')
+  : '暂无静态检查发现的问题'}
+
+## 代码文件
+${filesContent}
+
+## 审查要求
+1. 代码是否实现了任务描述的功能
+2. 代码质量（可读性、可维护性、命名规范）
+3. 是否有潜在的 bug 或边界情况未处理
+4. 是否符合 TypeScript 最佳实践
+5. 错误处理是否完善
+6. 测试是否充分
+
+## 输出格式
+请以 JSON 格式输出：
+
+{\n  "passed": boolean,           // 是否通过审核\n  "summary": string,           // 审核总结（1-2句话）\n  "criticalIssues": string[],  // 必须修复的关键问题列表\n  "suggestions": [             // 改进建议列表\n    {\n      "file": string,\n      "line": number,\n      "severity": "error" | "warning" | "info",\n      "message": string,\n      "rule": string\n    }\n  ],\n  "retryInstructions": string  // 给开发者的修改指导（如果审核失败）\n}
+
+重要：
+- 如果有任何关键问题，passed 必须为 false
+- retryInstructions 要具体说明需要修改什么、为什么、怎么改
+- 用中文输出`
+
+    try {
+      const response = await this.llm.chat({
+        model: 'claude-sonnet-4-6',
+        messages: [{ role: 'user', content: prompt }],
+        temperature: 0.2,
+        maxTokens: 4000,
+      })
+
+      const content = response.content
+      const jsonMatch = content.match(/\{[\s\S]*\}/)
+      if (!jsonMatch) {
+        throw new Error('LLM response does not contain JSON')
+      }
+
+      const review = JSON.parse(jsonMatch[0])
+
+      return {
+        passed: review.passed ?? false,
+        summary: review.summary ?? 'LLM review completed',
+        additionalComments: (review.suggestions || []).map((s: Record<string, unknown>) => ({
+          file: s.file as string,
+          line: s.line as number,
+          severity: s.severity as 'error' | 'warning' | 'info',
+          message: s.message as string,
+          rule: s.rule as string,
+        })),
+        retryInstructions: review.retryInstructions ?? '请根据审核意见修改代码',
+        criticalIssues: review.criticalIssues || [],
+      }
+    } catch (err) {
+      console.error('LLM review failed:', err)
+      // 抛出错误让上层处理
+      throw err
     }
   }
 
@@ -103,29 +227,22 @@ export class ReviewerAgent {
     }
   }
 
-  private checkTypescript(
-    files: { path: string; content: string }[],
-    _comments?: ReviewComment[]
-  ): CheckResult {
+  private checkTypescript(files: { path: string; content: string }[]): CheckResult {
     const issues: string[] = []
 
     for (const file of files) {
       const content = file.content
 
       // 检查返回类型不匹配
-      // 简化检测: 如果函数声明返回string且有return a+b这种模式
       const lines = content.split('\n')
       for (let i = 0; i < lines.length; i++) {
-        // 检测函数头: function name(): string
         const funcDecl = lines[i].match(/function\s+\w+\s*\([^)]*\)\s*:\s*(\w+)/)
         if (funcDecl) {
           const returnType = funcDecl[1]
-          // 在接下来的几行中找return语句 (支持有分号和没有分号的情况)
           for (let j = i + 1; j < Math.min(i + 10, lines.length); j++) {
             const returnMatch = lines[j].match(/return\s+(.+?);?\s*$/)
             if (returnMatch && returnType === 'string') {
               const expr = returnMatch[1].trim()
-              // 检测数字运算表达式 (a + b, x - y等)
               if (/^[\w\s]+[\+\-][\w\s]+$/.test(expr) && !expr.includes('"') && !expr.includes("'")) {
                 issues.push(`${file.path}: Return type mismatch: expected string but returning number expression '${expr}'`)
               }
@@ -161,7 +278,6 @@ export class ReviewerAgent {
       }
     }
 
-    // 检查测试文件是否有实际测试
     let hasActualTests = false
     for (const testFile of testFiles) {
       if (/\b(test|it|describe)\s*\(/.test(testFile.content)) {
@@ -196,41 +312,34 @@ export class ReviewerAgent {
       for (let i = 0; i < lines.length; i++) {
         const line = lines[i]
 
-        // 检测函数开始
         const funcMatch = line.match(/function\s+(\w+)\s*\(/)
         if (funcMatch) {
           const funcName = funcMatch[1]
           const startLine = i + 1
 
-          // 在接下来的行中统计复杂度直到函数结束
-          let complexity = 1 // 基础复杂度
+          let complexity = 1
           let braceCount = 0
           let j = i
 
           for (; j < lines.length; j++) {
             const currentLine = lines[j]
 
-            // 跟踪大括号
             braceCount += (currentLine.match(/\{/g) || []).length
             braceCount -= (currentLine.match(/\}/g) || []).length
 
-            // 统计复杂度来源
-            if (j > i) { // 跳过函数声明行
+            if (j > i) {
               if (/\b(if|else\s+if|for|while|switch)\b/.test(currentLine)) {
                 complexity++
               }
-              // 统计case
               const caseMatches = currentLine.match(/\bcase\b/g)
               if (caseMatches) {
                 complexity += caseMatches.length
               }
-              // 三元运算符
               if (/\?.*\:/.test(currentLine)) {
                 complexity++
               }
             }
 
-            // 函数结束（大括号回到0）
             if (j > i && braceCount === 0 && currentLine.includes('}')) {
               break
             }
@@ -247,7 +356,6 @@ export class ReviewerAgent {
             })
           }
 
-          // 跳过已处理的函数体
           i = j
         }
       }

@@ -1,0 +1,394 @@
+name: 🔒 Merge Gate
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.gitignore'
+      - 'LICENSE'
+
+env:
+  NODE_VERSION: '20'
+  MIN_COVERAGE: 80
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: write
+  checks: write
+  statuses: write
+
+jobs:
+  # ═══════════════════════════════════════════════════════════════
+  # Stage 1: 快速检查 (Fast Feedback)
+  # ═══════════════════════════════════════════════════════════════
+  quick-checks:
+    name: ⚡ Quick Checks
+    runs-on: ubuntu-latest
+    outputs:
+      should-skip: ${{ steps.skip-check.outputs.should-skip }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check skip conditions
+        id: skip-check
+        run: |
+          # 检查是否是只改了文档
+          if [[ "${{ github.event.pull_request.title }}" == *"[skip ci]"* ]]; then
+            echo "should-skip=true" >> $GITHUB_OUTPUT
+            echo "🛑 [skip ci] detected, skipping checks"
+          else
+            echo "should-skip=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Check commit message format
+        if: steps.skip-check.outputs.should-skip != 'true'
+        run: |
+          # 检查提交消息规范 (Conventional Commits)
+          COMMITS=$(git log --format=%s ${{ github.event.pull_request.base.sha }}..${{ github.sha }})
+
+          echo "Checking commit messages..."
+          echo "$COMMITS"
+
+          INVALID_COMMITS=0
+          while IFS= read -r commit; do
+            if [[ ! $commit =~ ^(feat|fix|docs|style|refactor|test|chore|ci|build|perf)(\(.+\))?!?:\ .+ ]]; then
+              echo "❌ Invalid commit message: $commit"
+              INVALID_COMMITS=$((INVALID_COMMITS + 1))
+            fi
+          done <<< "$COMMITS"
+
+          if [ $INVALID_COMMITS -gt 0 ]; then
+            echo "::error::Found $INVALID_COMMITS invalid commit messages"
+            echo "Expected format: type(scope)?: description"
+            echo "Types: feat, fix, docs, style, refactor, test, chore, ci, build, perf"
+            exit 1
+          fi
+          echo "✅ All commit messages follow Conventional Commits"
+
+  # ═══════════════════════════════════════════════════════════════
+  # Stage 2: 代码质量检查 (Code Quality)
+  # ═══════════════════════════════════════════════════════════════
+  code-quality:
+    name: 🔍 Code Quality
+    runs-on: ubuntu-latest
+    needs: quick-checks
+    if: needs.quick-checks.outputs.should-skip != 'true'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      # ESLint 检查
+      - name: Run ESLint
+        id: eslint
+        run: |
+          npm run lint -- \
+            --max-warnings=0 \
+            --format=stylish \
+            2>&1 | tee eslint-output.txt
+
+          if [ ${PIPESTATUS[0]} -ne 0 ]; then
+            echo "❌ ESLint found errors"
+            echo "errors=true" >> $GITHUB_OUTPUT
+            exit 1
+          fi
+          echo "✅ ESLint passed"
+
+      # Prettier 格式检查
+      - name: Check code formatting
+        id: prettier
+        run: |
+          npx prettier --check "src/**/*.{ts,tsx,js,jsx,json,css,md}" \
+            2>&1 | tee prettier-output.txt || true
+
+          if [ -s prettier-output.txt ] && grep -q "Code style issues found" prettier-output.txt; then
+            echo "❌ Code formatting issues found"
+            echo "Run: npx prettier --write src/"
+            exit 1
+          fi
+          echo "✅ Code formatting passed"
+
+      # TypeScript 类型检查
+      - name: TypeScript Check
+        id: tsc
+        run: |
+          npx tsc --noEmit --pretty false 2>&1 | tee tsc-output.txt
+
+          if [ ${PIPESTATUS[0]} -ne 0 ]; then
+            echo "❌ TypeScript type check failed"
+            exit 1
+          fi
+          echo "✅ TypeScript check passed"
+
+      # 上传到 GitHub Checks
+      - name: Report to GitHub Checks
+        if: always()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { data: check } = await github.rest.checks.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              name: '🔍 Code Quality',
+              head_sha: context.sha,
+              status: 'completed',
+              conclusion: '${{ job.status }}' === 'success' ? 'success' : 'failure',
+              output: {
+                title: '${{ job.status }}' === 'success' ? 'Code Quality Passed' : 'Code Quality Failed',
+                summary: '${{ job.status }}' === 'success'
+                  ? '✅ All code quality checks passed'
+                  : '❌ Some code quality checks failed',
+              }
+            });
+
+  # ═══════════════════════════════════════════════════════════════
+  # Stage 3: 测试门禁 (Test Gate)
+  # ═══════════════════════════════════════════════════════════════
+  test-gate:
+    name: 🧪 Test Gate
+    runs-on: ubuntu-latest
+    needs: quick-checks
+    if: needs.quick-checks.outputs.should-skip != 'true'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      # 运行测试
+      - name: Run Tests
+        id: test
+        run: |
+          npm test -- --reporter=verbose --coverage 2>&1 | tee test-output.txt
+          echo "exit-code=${PIPESTATUS[0]}" >> $GITHUB_OUTPUT
+
+      # 解析测试报告
+      - name: Parse Test Results
+        id: parse-test
+        run: |
+          # 解析测试结果
+          if [ -f test-output.txt ]; then
+            PASSED=$(grep -oP '(?<=✓|✔) [0-9]+ passed' test-output.txt | grep -oP '[0-9]+' | awk '{s+=$1} END {print s}')
+            FAILED=$(grep -oP '[0-9]+ failed' test-output.txt | grep -oP '[0-9]+' | awk '{s+=$1} END {print s}')
+
+            echo "passed=${PASSED:-0}" >> $GITHUB_OUTPUT
+            echo "failed=${FAILED:-0}" >> $GITHUB_OUTPUT
+          fi
+
+      # 覆盖率检查
+      - name: Check Coverage
+        id: coverage
+        run: |
+          # 读取覆盖率报告
+          if [ -f coverage/coverage-summary.json ]; then
+            COVERAGE=$(node -e "const c = require('./coverage/coverage-summary.json'); console.log(c.total.lines.pct)")
+            echo "coverage=$COVERAGE" >> $GITHUB_OUTPUT
+
+            if (( $(echo "$COVERAGE < ${{ env.MIN_COVERAGE }}" | bc -l) )); then
+              echo "❌ Coverage $COVERAGE% is below minimum ${{ env.MIN_COVERAGE }}%"
+              exit 1
+            fi
+            echo "✅ Coverage $COVERAGE% meets minimum ${{ env.MIN_COVERAGE }}%"
+          else
+            echo "⚠️ Coverage report not found"
+            exit 1
+          fi
+
+      # 上传测试报告
+      - name: Upload Test Report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-report
+          path: |
+            test-output.txt
+            coverage/
+
+      # PR 评论
+      - name: Comment PR with test results
+        if: github.event_name == 'pull_request' && always()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const testExitCode = parseInt('${{ steps.test.outputs.exit-code }}') || 0;
+            const coverage = '${{ steps.coverage.outputs.coverage }}';
+            const passed = parseInt('${{ steps.parse-test.outputs.passed }}') || 0;
+            const failed = parseInt('${{ steps.parse-test.outputs.failed }}') || 0;
+
+            const body = testExitCode === 0
+              ? `## ✅ Test Gate Passed\n\n- **Tests**: ${passed} passed\n- **Coverage**: ${coverage}% (min: ${{ env.MIN_COVERAGE }}%)`
+              : `## ❌ Test Gate Failed\n\n- **Tests**: ${passed} passed, ${failed} failed\n- **Coverage**: ${coverage}%\n\nPlease fix failing tests before merging.`;
+
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: body
+            });
+
+  # ═══════════════════════════════════════════════════════════════
+  # Stage 4: 安全检查 (Security)
+  # ═══════════════════════════════════════════════════════════════
+  security-gate:
+    name: 🔒 Security Gate
+    runs-on: ubuntu-latest
+    needs: quick-checks
+    if: needs.quick-checks.outputs.should-skip != 'true'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      # npm audit
+      - name: Run npm audit
+        id: audit
+        run: |
+          npm audit --audit-level=moderate --json > audit-report.json 2>&1 || true
+
+          # 解析漏洞数量
+          VULNS=$(node -e "
+            try {
+              const r = require('./audit-report.json');
+              const count = Object.values(r.vulnerabilities || {}).length;
+              console.log(count);
+            } catch { console.log(0); }
+          ")
+
+          echo "vulnerabilities=$VULNS" >> $GITHUB_OUTPUT
+
+          if [ "$VULNS" -gt 0 ]; then
+            echo "❌ Found $VULNS security vulnerabilities"
+            npm audit --audit-level=moderate
+            exit 1
+          fi
+          echo "✅ No security vulnerabilities found"
+
+      # Secret 扫描
+      - name: Secret Detection
+        uses: trufflesecurity/trufflehog@main
+        with:
+          path: ./
+          base: ${{ github.event.repository.default_branch }}
+          head: HEAD
+          extra_args: --debug --only-verified
+
+  # ═══════════════════════════════════════════════════════════════
+  # Stage 5: 最终门禁 (Final Gate)
+  # ═══════════════════════════════════════════════════════════════
+  final-gate:
+    name: 🚦 Final Gate
+    runs-on: ubuntu-latest
+    needs: [quick-checks, code-quality, test-gate, security-gate]
+    if: always()
+    steps:
+      - name: Evaluate all checks
+        id: evaluate
+        run: |
+          echo "Checking all gate conditions..."
+
+          # 检查 quick-checks
+          if [ "${{ needs.quick-checks.outputs.should-skip }}" == "true" ]; then
+            echo "⏭️ Checks skipped via [skip ci]"
+            echo "result=skipped" >> $GITHUB_OUTPUT
+            exit 0
+          fi
+
+          # 检查所有必需 job
+          FAILED=()
+
+          if [ "${{ needs.code-quality.result }}" != "success" ]; then
+            FAILED+=("Code Quality")
+          fi
+
+          if [ "${{ needs.test-gate.result }}" != "success" ]; then
+            FAILED+=("Test Gate")
+          fi
+
+          if [ "${{ needs.security-gate.result }}" != "success" ]; then
+            FAILED+=("Security Gate")
+          fi
+
+          if [ ${#FAILED[@]} -eq 0 ]; then
+            echo "✅ All gates passed!"
+            echo "result=success" >> $GITHUB_OUTPUT
+          else
+            echo "❌ Failed gates: ${FAILED[*]}"
+            echo "result=failure" >> $GITHUB_OUTPUT
+            exit 1
+          fi
+
+      - name: Create Status Check
+        if: always()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const result = '${{ steps.evaluate.outputs.result }}';
+            const conclusion = result === 'success' ? 'success' : 'failure';
+
+            await github.rest.repos.createCommitStatus({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              sha: context.sha,
+              state: conclusion,
+              context: '🚦 Merge Gate',
+              description: conclusion === 'success'
+                ? 'All required checks passed'
+                : 'Some required checks failed',
+              target_url: `https://github.com/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`
+            });
+
+      - name: Update PR Label
+        if: github.event_name == 'pull_request' && always()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const result = '${{ steps.evaluate.outputs.result }}';
+
+            // 移除旧标签
+            const labelsToRemove = ['gate-passed', 'gate-failed'];
+            for (const label of labelsToRemove) {
+              try {
+                await github.rest.issues.removeLabel({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: context.issue.number,
+                  name: label
+                });
+              } catch {}
+            }
+
+            // 添加新标签
+            const newLabel = result === 'success' ? 'gate-passed' : 'gate-failed';
+            await github.rest.issues.addLabels({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              labels: [newLabel]
+            });

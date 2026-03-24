@@ -25,6 +25,11 @@ export interface DevTask {
   attempts: Attempt[]
   createdAt: Date
   completedAt?: Date
+
+  /**
+   * 上次审核结果（用于重试时传递给 Agent）
+   */
+  lastReviewResult?: ReviewResult
 }
 
 export interface AgentConfig {
@@ -61,6 +66,15 @@ export interface ReviewResult {
   }
   comments: ReviewComment[]
   summary: string
+  /**
+   * 给 Agent 的重试建议
+   * 当审核失败时，提供具体的修改建议
+   */
+  retryInstructions?: string
+  /**
+   * 需要优先修复的关键问题
+   */
+  criticalIssues?: string[]
 }
 
 export interface CheckResult {

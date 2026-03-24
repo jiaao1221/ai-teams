@@ -1,6 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach } from 'vitest'
 import { ReviewerAgent } from '../../src/lib/teams/reviewer'
-import type { ReviewResult, DevTask } from '../../src/lib/teams/types'
 
 describe('ReviewerAgent', () => {
   let reviewer: ReviewerAgent
@@ -119,7 +118,7 @@ describe('ReviewerAgent', () => {
       })
 
       expect(result.passed).toBe(true)
-      expect(result.summary).toContain('passed')
+      expect(result.summary).toContain('✅')
     })
 
     it('任一检查失败时整体失败', async () => {
@@ -131,7 +130,7 @@ describe('ReviewerAgent', () => {
       })
 
       expect(result.passed).toBe(false)
-      expect(result.summary).toContain('failed')
+      expect(result.summary).toContain('❌')
     })
 
     it('应该生成详细的评论列表', async () => {

@@ -1,6 +1,8 @@
 import { DevAgent } from './dev-agent'
 import { query } from '@anthropic-ai/claude-agent-sdk'
-import type { DevTask, AgentConfig } from './types'
+import type { DevTask, AgentConfig, ReviewResult } from './types'
+import type { PreToolUseHookSpecificOutput } from '@anthropic-ai/claude-agent-sdk'
+import { resolve, relative, isAbsolute, normalize } from 'path'
 
 interface DevResult {
   success: boolean
@@ -12,12 +14,25 @@ interface DevResult {
   worktreePath?: string
 }
 
+/**
+ * 重试任务上下文
+ */
+interface RetryContext {
+  attemptNumber: number
+  maxRetries: number
+  previousReview: ReviewResult
+}
+
+/**
+ * 带路径限制的 Claude Dev Agent
+ * 所有文件操作强制限制在指定 worktree 内
+ */
 export class ClaudeDevAgent extends DevAgent {
   private worktreePath: string
 
   constructor(config: AgentConfig, worktreePath: string) {
     super(config)
-    this.worktreePath = worktreePath
+    this.worktreePath = resolve(worktreePath)
   }
 
   getWorktreePath(): string {
@@ -25,22 +40,375 @@ export class ClaudeDevAgent extends DevAgent {
   }
 
   /**
-   * 生成给 Claude Agent SDK 的提示词
+   * 验证路径是否在工作区内
    */
-  generatePrompt(task: DevTask): string {
-    return `你是一个专业的软件工程师，使用 TDD（测试驱动开发）完成任务。\n\n## 任务信息\n- **ID**: ${task.id}\n- **标题**: ${task.title}\n- **描述**: ${task.description}\n- **目标文件**: ${task.targetFiles.join(', ')}\n- **复杂度**: ${task.estimatedComplexity}\n\n## 重要约束\n1. **工作目录**: ${this.worktreePath}\n2. 你必须在此目录下工作，不要切换目录\n3. 严格遵循 TDD 流程：红 -> 绿 -> 重构\n4. 所有代码必须通过 ESLint 和 TypeScript 检查\n5. 测试覆盖率 > 80%\n\n## 开发流程\n\n### 第1步：编写失败的测试\n1. 分析需求，确定需要测试的功能点\n2. 在对应的测试文件中编写测试用例\n3. 运行测试，确认测试失败\n4. 提交当前状态："测试已编写，当前失败"\n\n### 第2步：编写最小实现（绿）\n1. 编写最简单的代码使测试通过\n2. 不要过度设计，只写必要的代码\n3. 运行测试，确认测试通过\n4. 提交当前状态："实现已完成，测试通过"\n\n### 第3步：重构\n1. 检查代码是否有坏味道\n2. 在保持测试通过的前提下重构\n3. 运行测试确认没有回归\n4. 提交当前状态："重构完成"\n\n## 技术约束\n- 严格遵循 TypeScript 严格模式\n- 所有函数必须有返回类型声明\n- 禁止使用 any 类型\n- 函数圈复杂度不能超过 5\n- 命名要有意义，使用 camelCase\n\n## 验证清单（完成后勾选）\n- [ ] 编写了失败的测试\n- [ ] 编写了最小实现\n- [ ] 所有测试通过 (npm test)\n- [ ] 类型检查通过 (npm run build)\n- [ ] 代码符合项目风格\n\n## 输出格式\n完成后，请以以下格式输出结果：\n\n### 修改的文件\n- 文件路径1\n- 文件路径2\n\n### 测试运行结果\n✓ 通过 (x/x) 或 ✗ 失败\n\n### 构建结果\n✓ 成功 或 ✗ 失败\n\n### 实现说明\n简要描述实现思路和关键决策\n\n---\n开始工作！`
+  private validatePath(inputPath: string): { valid: boolean; resolvedPath?: string; error?: string } {
+    if (!inputPath) {
+      return { valid: false, error: '路径不能为空' }
+    }
+
+    // 规范化路径
+    let resolved: string
+    if (isAbsolute(inputPath)) {
+      resolved = normalize(inputPath)
+    } else {
+      resolved = resolve(this.worktreePath, inputPath)
+    }
+
+    // 检查路径是否在工作区内
+    const relativePath = relative(this.worktreePath, resolved)
+
+    // 检查是否试图跳出工作区
+    if (relativePath.startsWith('..') || relativePath === '..') {
+      return {
+        valid: false,
+        error: `路径越界: "${inputPath}" 超出工作区 "${this.worktreePath}"`,
+      }
+    }
+
+    return { valid: true, resolvedPath: resolved }
+  }
+
+  /**
+   * 生成给 Claude Agent SDK 的提示词
+   * @param task - 开发任务
+   * @param retryContext - 重试上下文（如果是重试）
+   */
+  generatePrompt(task: DevTask, retryContext?: RetryContext): string {
+    const isRetry = retryContext !== undefined
+    const attemptInfo = isRetry
+      ? `\n## 重试信息\n- **当前尝试**: ${retryContext!.attemptNumber} / ${retryContext!.maxRetries}\n- **本次为重新修改**: 之前的代码未通过审核，请根据审核意见修改`
+      : ''
+
+    const reviewSection = isRetry
+      ? this.formatReviewFeedback(retryContext!.previousReview)
+      : ''
+
+    return `你是一个专业的软件工程师，使用 TDD（测试驱动开发）完成任务。
+
+## 任务信息
+- **ID**: ${task.id}
+- **标题**: ${task.title}
+- **描述**: ${task.description}
+- **目标文件**: ${task.targetFiles.join(', ')}
+- **复杂度**: ${task.estimatedComplexity}${attemptInfo}
+
+## 重要约束
+1. **工作目录**: ${this.worktreePath}
+2. 你必须在此目录下工作，不要切换目录
+3. 严格遵循 TDD 流程：红 -> 绿 -> 重构
+4. 所有代码必须通过 ESLint 和 TypeScript 检查
+5. 测试覆盖率 > 80%
+${reviewSection}
+## 开发流程
+
+### 第1步：编写失败的测试
+1. 分析需求，确定需要测试的功能点
+2. 在对应的测试文件中编写测试用例
+3. 运行测试，确认测试失败
+4. 提交当前状态："测试已编写，当前失败"
+
+### 第2步：编写最小实现（绿）
+1. 编写最简单的代码使测试通过
+2. 不要过度设计，只写必要的代码
+3. 运行测试，确认测试通过
+4. 提交当前状态："实现已完成，测试通过"
+
+### 第3步：重构
+1. 检查代码是否有坏味道
+2. 在保持测试通过的前提下重构
+3. 运行测试确认没有回归
+4. 提交当前状态："重构完成"
+
+## 技术约束
+- 严格遵循 TypeScript 严格模式
+- 所有函数必须有返回类型声明
+- 禁止使用 any 类型
+- 函数圈复杂度不能超过 5
+- 命名要有意义，使用 camelCase
+
+## 验证清单（完成后勾选）
+- [ ] 编写了失败的测试
+- [ ] 编写了最小实现
+- [ ] 所有测试通过 (npm test)
+- [ ] 类型检查通过 (npm run build)
+- [ ] 代码符合项目风格
+
+## 输出格式
+完成后，请以以下格式输出结果：
+
+### 修改的文件
+- 文件路径1
+- 文件路径2
+
+### 测试运行结果
+✓ 通过 (x/x) 或 ✗ 失败
+
+### 构建结果
+✓ 成功 或 ✗ 失败
+
+### 实现说明
+简要描述实现思路和关键决策
+
+---
+开始工作！`
+  }
+
+  /**
+   * 格式化审核反馈为 Prompt 片段
+   */
+  private formatReviewFeedback(review: ReviewResult): string {
+    const failedChecks = Object.entries(review.checks)
+      .filter(([, check]) => !check.passed)
+      .map(([name, check]) => `- **${name}**: ${check.message}`)
+
+    const comments = review.comments
+      .filter(c => c.severity === 'error' || c.severity === 'warning')
+      .map(c => `- [${c.severity.toUpperCase()}] ${c.file}:${c.line}: ${c.message}`)
+
+    return `
+## 上次审核反馈（必须修复）
+**审核结果**: ❌ 未通过
+
+### 未通过的检查项
+${failedChecks.length > 0 ? failedChecks.join('\n') : '无'}
+
+### 审核意见
+${comments.length > 0 ? comments.join('\n') : '无具体意见'}
+
+${review.retryInstructions ? `### 修改指导\n${review.retryInstructions}` : ''}
+${review.criticalIssues && review.criticalIssues.length > 0 ? `\n### 关键问题（必须修复）\n${review.criticalIssues.map(i => `- ⚠️ ${i}`).join('\n')}` : ''}
+
+---
+`
+  }
+
+  /**
+   * 创建 PreToolUse hook 用于路径验证
+   */
+  private createPathValidationHook() {
+    return {
+      matcher: '*',
+      hooks: [
+        async (input: Record<string, unknown>): Promise<{ hookSpecificOutput: PreToolUseHookSpecificOutput }> => {
+          // 只处理 PreToolUse 事件
+          if (input.hook_event_name !== 'PreToolUse') {
+            return {
+              hookSpecificOutput: {
+                hookEventName: 'PreToolUse',
+                permissionDecision: 'allow',
+              },
+            }
+          }
+
+          const toolName = input.tool_name as string
+          const toolInput = (input.tool_input ?? {}) as Record<string, unknown>
+
+          // 根据工具类型验证路径参数
+          switch (toolName) {
+            case 'Read': {
+              const path = toolInput.path as string
+              const validation = this.validatePath(path)
+              if (!validation.valid) {
+                return {
+                  hookSpecificOutput: {
+                    hookEventName: 'PreToolUse',
+                    permissionDecision: 'deny',
+                    permissionDecisionReason: validation.error,
+                  },
+                }
+              }
+              // 替换为规范化后的路径
+              return {
+                hookSpecificOutput: {
+                  hookEventName: 'PreToolUse',
+                  permissionDecision: 'allow',
+                  updatedInput: { ...toolInput, path: validation.resolvedPath },
+                },
+              }
+            }
+
+            case 'Write': {
+              const path = toolInput.path as string
+              const validation = this.validatePath(path)
+              if (!validation.valid) {
+                return {
+                  hookSpecificOutput: {
+                    hookEventName: 'PreToolUse',
+                    permissionDecision: 'deny',
+                    permissionDecisionReason: validation.error,
+                  },
+                }
+              }
+              return {
+                hookSpecificOutput: {
+                  hookEventName: 'PreToolUse',
+                  permissionDecision: 'allow',
+                  updatedInput: { ...toolInput, path: validation.resolvedPath },
+                },
+              }
+            }
+
+            case 'Edit': {
+              const path = toolInput.path as string
+              const validation = this.validatePath(path)
+              if (!validation.valid) {
+                return {
+                  hookSpecificOutput: {
+                    hookEventName: 'PreToolUse',
+                    permissionDecision: 'deny',
+                    permissionDecisionReason: validation.error,
+                  },
+                }
+              }
+              return {
+                hookSpecificOutput: {
+                  hookEventName: 'PreToolUse',
+                  permissionDecision: 'allow',
+                  updatedInput: { ...toolInput, path: validation.resolvedPath },
+                },
+              }
+            }
+
+            case 'Bash': {
+              const command = toolInput.command as string
+
+              // 检查危险命令模式
+              const dangerousPatterns = [
+                /cd\s+\//,      // cd / 根目录
+                /cd\s+~/,       // cd ~ home目录
+                /cd\s+\.\./,    // cd .. 上级目录
+                /rm\s+-rf\s+\//, // rm -rf /
+              ]
+
+              for (const pattern of dangerousPatterns) {
+                if (pattern.test(command)) {
+                  return {
+                    hookSpecificOutput: {
+                      hookEventName: 'PreToolUse',
+                      permissionDecision: 'deny',
+                      permissionDecisionReason: `命令包含危险操作: ${pattern}`,
+                    },
+                  }
+                }
+              }
+
+              // 如果命令尝试 cd，验证目标目录
+              const cdMatch = command.match(/^cd\s+(.+)$/)
+              if (cdMatch) {
+                const targetDir = cdMatch[1].trim()
+                const validation = this.validatePath(targetDir)
+                if (!validation.valid) {
+                  return {
+                    hookSpecificOutput: {
+                      hookEventName: 'PreToolUse',
+                      permissionDecision: 'deny',
+                      permissionDecisionReason: validation.error,
+                    },
+                  }
+                }
+              }
+
+              // 自动添加 cd 前缀，确保命令在工作区执行
+              return {
+                hookSpecificOutput: {
+                  hookEventName: 'PreToolUse',
+                  permissionDecision: 'allow',
+                  updatedInput: {
+                    ...toolInput,
+                    command: `cd "${this.worktreePath}" && ${command}`,
+                  },
+                },
+              }
+            }
+
+            case 'Glob': {
+              // 限制搜索路径在工作区内
+              if (toolInput.path) {
+                const validation = this.validatePath(toolInput.path as string)
+                if (!validation.valid) {
+                  return {
+                    hookSpecificOutput: {
+                      hookEventName: 'PreToolUse',
+                      permissionDecision: 'deny',
+                      permissionDecisionReason: validation.error,
+                    },
+                  }
+                }
+                return {
+                  hookSpecificOutput: {
+                    hookEventName: 'PreToolUse',
+                    permissionDecision: 'allow',
+                    updatedInput: { ...toolInput, path: validation.resolvedPath },
+                  },
+                }
+              }
+              // 默认使用工作区路径
+              return {
+                hookSpecificOutput: {
+                  hookEventName: 'PreToolUse',
+                  permissionDecision: 'allow',
+                  updatedInput: { ...toolInput, path: this.worktreePath },
+                },
+              }
+            }
+
+            case 'Grep': {
+              // 限制搜索路径在工作区内
+              if (toolInput.path) {
+                const validation = this.validatePath(toolInput.path as string)
+                if (!validation.valid) {
+                  return {
+                    hookSpecificOutput: {
+                      hookEventName: 'PreToolUse',
+                      permissionDecision: 'deny',
+                      permissionDecisionReason: validation.error,
+                    },
+                  }
+                }
+                return {
+                  hookSpecificOutput: {
+                    hookEventName: 'PreToolUse',
+                    permissionDecision: 'allow',
+                    updatedInput: { ...toolInput, path: validation.resolvedPath },
+                  },
+                }
+              }
+              return {
+                hookSpecificOutput: {
+                  hookEventName: 'PreToolUse',
+                  permissionDecision: 'allow',
+                  updatedInput: { ...toolInput, path: this.worktreePath },
+                },
+              }
+            }
+          }
+
+          // 允许执行其他工具
+          return {
+            hookSpecificOutput: {
+              hookEventName: 'PreToolUse',
+              permissionDecision: 'allow',
+            },
+          }
+        },
+      ],
+    }
   }
 
   /**
    * 执行开发任务（使用 Claude Agent SDK）
+   * 通过 PreToolUse hook 强制限制所有操作在 worktree 路径内
+   * @param task - 开发任务
+   * @param retryContext - 重试上下文（如果是重试）
    */
-  async executeTask(task: DevTask): Promise<DevResult> {
+  async executeTask(task: DevTask, retryContext?: RetryContext): Promise<DevResult> {
     this.assignTask(task)
 
     try {
-      const prompt = this.generatePrompt(task)
+      const prompt = this.generatePrompt(task, retryContext)
 
-      // 调用 Claude Agent SDK
+      // 调用 Claude Agent SDK，使用 hook 拦截工具调用
       let output = ''
 
       for await (const message of query({
@@ -51,6 +419,10 @@ export class ClaudeDevAgent extends DevAgent {
           settingSources: ['project'],
           maxBudgetUsd: 10.0,
           maxTurns: 50,
+          cwd: this.worktreePath, // 设置工作目录
+          hooks: {
+            PreToolUse: [this.createPathValidationHook()],
+          },
         },
       })) {
         if ('result' in message && typeof message.result === 'string') {
@@ -75,6 +447,28 @@ export class ClaudeDevAgent extends DevAgent {
     } finally {
       this.releaseTask()
     }
+  }
+
+  /**
+   * 执行重试任务（带上次审核意见）
+   */
+  async executeRetryTask(
+    task: DevTask,
+    reviewResult: ReviewResult,
+    attemptNumber: number,
+    maxRetries: number
+  ): Promise<DevResult> {
+    const retryContext: RetryContext = {
+      attemptNumber,
+      maxRetries,
+      previousReview: reviewResult,
+    }
+
+    // 更新任务尝试记录
+    task.currentAttempt = attemptNumber
+    task.lastReviewResult = reviewResult
+
+    return this.executeTask(task, retryContext)
   }
 
   /**

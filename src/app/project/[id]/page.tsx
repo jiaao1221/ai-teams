@@ -101,11 +101,18 @@ export default function ProjectPage() {
 
   // Ref to track latest artifacts for SSE handler
   const artifactsRef = useRef<ArtifactSummary[]>([]);
-  artifactsRef.current = artifacts;
 
   // Ref to track gate modal state for polling closure
   const gateModalOpenRef = useRef(false);
-  gateModalOpenRef.current = gateModalOpen;
+
+  // Update refs in effect to avoid render-phase updates
+  useEffect(() => {
+    artifactsRef.current = artifacts;
+  }, [artifacts]);
+
+  useEffect(() => {
+    gateModalOpenRef.current = gateModalOpen;
+  }, [gateModalOpen]);
 
   // SSE - connect when workflow is running or paused
   const sseUrl = project?.workflowId && (workflowStatus === "running" || workflowStatus === "paused")
