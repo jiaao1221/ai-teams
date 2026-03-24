@@ -35,6 +35,40 @@ export class AgentPool {
     return this.agents.get(agentId)
   }
 
+  // 获取agent的包装方法（兼容coordinator的调用方式）
+  getAgent(agentId: string): { id: string; isBusy: boolean } | undefined {
+    const agent = this.agents.get(agentId)
+    if (!agent) return undefined
+    return {
+      id: agent.id,
+      isBusy: agent.status === 'busy' || agent.currentTasks.length >= agent.maxConcurrentTasks,
+    }
+  }
+
+  // 查找可用的agent（用于修复任务分配）
+  findAvailableAgent(requiredCapabilities: string[]): { id: string } | undefined {
+    const candidates = this.getAll()
+      .filter((agent) => {
+        // 排除离线Agent
+        if (agent.status === 'offline') return false
+
+        // 检查是否有空闲容量
+        if (agent.currentTasks.length >= agent.maxConcurrentTasks) return false
+
+        // 检查能力匹配
+        return requiredCapabilities.every((cap) => agent.capabilities.includes(cap))
+      })
+      .sort((a, b) => {
+        // 优先选择空闲的agent
+        if (a.status === 'idle' && b.status !== 'idle') return -1
+        if (a.status !== 'idle' && b.status === 'idle') return 1
+        // 其次选择任务少的
+        return a.currentTasks.length - b.currentTasks.length
+      })
+
+    return candidates[0] ? { id: candidates[0].id } : undefined
+  }
+
   getAll(): AgentState[] {
     return Array.from(this.agents.values())
   }
