@@ -212,7 +212,7 @@ export default function ProjectPage() {
       setRunning(false);
       setProgressMsg(null);
     }
-  }, [project?.workflowId, params.id, fetchGateArtifact]);
+  }, [project, params.id, fetchGateArtifact]);
 
   useSSE({ url: sseUrl, onEvent: handleSSEEvent });
 
