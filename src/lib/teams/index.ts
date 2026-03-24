@@ -27,6 +27,7 @@ export { TeamsOrchestrator } from './orchestrator'
 export { DevAgent } from './dev-agent'
 export { ClaudeDevAgent } from './claude-dev-agent'
 export { WorktreeManager } from './worktree-manager'
+export type { MergeResult } from './worktree-manager'
 
 // 工具函数
 import type { AgentConfig } from './types'

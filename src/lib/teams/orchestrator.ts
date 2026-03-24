@@ -368,10 +368,22 @@ export class TeamsOrchestrator {
           const reviewResult = await this.reviewTask(task.id, changedFiles)
 
           if (reviewResult.passed) {
-            // 7. 审查通过，合并代码
+            // 7. 审查通过，尝试合并代码
             console.log(`[${agentState.id}] Review passed, merging ${task.id}`)
-            this.worktreeManager.mergeWorktree(agentState.id, task.id)
-            this.completeTask(task.id)
+            const mergeResult = this.worktreeManager.mergeWorktree(agentState.id, task.id)
+
+            if (mergeResult.success) {
+              this.completeTask(task.id)
+            } else if (mergeResult.conflict) {
+              // 代码冲突，打回重新修改
+              console.log(`[${agentState.id}] Merge conflict for ${task.id}, sending back for rework`)
+              this.failTask(task.id, `代码冲突：${mergeResult.errorMessage}。请基于最新主分支重新修改。`)
+              // 注意：不清理 worktree，让 Agent 可以在原工作区继续修改
+            } else {
+              // 其他合并错误
+              console.log(`[${agentState.id}] Merge failed for ${task.id}: ${mergeResult.errorMessage}`)
+              this.failTask(task.id, `合并失败：${mergeResult.errorMessage}`)
+            }
           } else {
             // 审查失败，返回修改
             console.log(`[${agentState.id}] Review failed for ${task.id}`)

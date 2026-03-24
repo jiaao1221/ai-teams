@@ -7,6 +7,13 @@ interface Worktree {
   path: string
 }
 
+export interface MergeResult {
+  success: boolean
+  conflict: boolean
+  errorMessage?: string
+  conflictFiles?: string[]
+}
+
 export class WorktreeManager {
   private basePath: string
   private worktrees: Map<string, string> = new Map()
@@ -92,34 +99,91 @@ export class WorktreeManager {
 
   /**
    * 将 worktree 的修改合并回主分支
+   * 如果检测到冲突，返回失败结果，保留 worktree 供重新修改
    */
-  mergeWorktree(agentId: string, taskId: string): void {
+  mergeWorktree(agentId: string, taskId: string): MergeResult {
     const path = this.worktrees.get(agentId)
     if (!path) throw new Error(`Worktree for ${agentId} not found`)
 
-    // 创建分支并提交
-    execSync(`git checkout -b feature/${taskId}`, {
-      cwd: path,
-      encoding: 'utf-8',
-    })
+    try {
+      // 创建分支并提交
+      execSync(`git checkout -b feature/${taskId}`, {
+        cwd: path,
+        encoding: 'utf-8',
+      })
 
-    execSync(`git add -A && git commit -m "feat(${taskId}): implementation"`, {
-      cwd: path,
-      encoding: 'utf-8',
-      shell: 'bash',
-    })
+      execSync(`git add -A && git commit -m "feat(${taskId}): implementation"`, {
+        cwd: path,
+        encoding: 'utf-8',
+        shell: 'bash',
+      })
 
-    // 获取分支的 commit hash
-    const commitHash = execSync('git rev-parse HEAD', {
-      cwd: path,
-      encoding: 'utf-8',
-    }).trim()
+      // 获取分支的 commit hash
+      const commitHash = execSync('git rev-parse HEAD', {
+        cwd: path,
+        encoding: 'utf-8',
+      }).trim()
 
-    // 合并到主仓库
-    execSync(`git merge ${commitHash} --no-ff -m "Merge ${taskId}"`, {
-      cwd: process.cwd(),
-      encoding: 'utf-8',
-    })
+      // 尝试合并到主仓库
+      try {
+        execSync(`git merge ${commitHash} --no-ff -m "Merge ${taskId}"`, {
+          cwd: process.cwd(),
+          encoding: 'utf-8',
+        })
+        return { success: true, conflict: false }
+      } catch (mergeError) {
+        // 合并失败，检查是否是冲突
+        const status = execSync('git status --porcelain', {
+          cwd: process.cwd(),
+          encoding: 'utf-8',
+        })
+
+        const conflictFiles = status
+          .split('\n')
+          .filter(line => line.startsWith('UU') || line.startsWith('AA') || line.startsWith('DD'))
+          .map(line => line.slice(3).trim())
+
+        // 中止合并
+        try {
+          execSync('git merge --abort', {
+            cwd: process.cwd(),
+            encoding: 'utf-8',
+          })
+        } catch {
+          // 忽略 abort 失败
+        }
+
+        return {
+          success: false,
+          conflict: true,
+          errorMessage: `代码合并冲突：与已合并的其他任务修改了同一文件的同一位置。冲突文件：${conflictFiles.join(', ')}`,
+          conflictFiles,
+        }
+      }
+    } catch (error) {
+      return {
+        success: false,
+        conflict: false,
+        errorMessage: `合并失败：${error}`,
+      }
+    }
+  }
+
+  /**
+   * 检查是否存在潜在冲突（基于文件路径）
+   * 用于在开发阶段提前发现可能的冲突
+   */
+  checkPotentialConflicts(agentId: string, otherAgentIds: string[]): string[] {
+    const currentFiles = this.getChangedFiles(agentId).map(f => f.path)
+    const conflictFiles: string[] = []
+
+    for (const otherId of otherAgentIds) {
+      const otherFiles = this.getChangedFiles(otherId).map(f => f.path)
+      const common = currentFiles.filter(path => otherFiles.includes(path))
+      conflictFiles.push(...common)
+    }
+
+    return [...new Set(conflictFiles)]
   }
 
   /**
