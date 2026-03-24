@@ -50,6 +50,13 @@
       "when": 1774315002181,
       "tag": "0006_awesome_surge",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1774349298297,
+      "tag": "0007_ancient_gargoyle",
+      "breakpoints": true
     }
   ]
 }

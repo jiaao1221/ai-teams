@@ -158,3 +158,143 @@ export const parallelDevTasks = sqliteTable("parallel_dev_tasks", {
   completedAt: text("completed_at"),
   createdAt: text("created_at").notNull(),
 });
+
+// ============================================================================
+// Code Submission System Tables
+// ============================================================================
+
+export const gitProviders = sqliteTable("git_providers", {
+  id: text("id").primaryKey(),
+  type: text("type", { enum: ["github", "gitlab"] }).notNull(),
+  name: text("name").notNull(),
+  apiBaseUrl: text("api_base_url"),
+  webhookSecret: text("webhook_secret"),
+  authConfig: text("auth_config", { mode: "json" }).notNull(),
+  isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
+  createdAt: text("created_at").notNull(),
+});
+
+export const pullRequests = sqliteTable("pull_requests", {
+  id: text("id").primaryKey(),
+  projectId: text("project_id").notNull().references(() => projects.id),
+  providerId: text("provider_id").notNull().references(() => gitProviders.id),
+  prNumber: integer("pr_number").notNull(),
+  title: text("title").notNull(),
+  description: text("description"),
+  branch: text("branch").notNull(),
+  baseBranch: text("base_branch").notNull().default("main"),
+  authorAgentId: text("author_agent_id").references(() => agents.id),
+  status: text("status", {
+    enum: [
+      "draft",
+      "awaiting_checks",
+      "checks_failed",
+      "awaiting_review",
+      "changes_requested",
+      "approved",
+      "merging",
+      "merged",
+      "closed",
+      "rolled_back",
+    ],
+  }).notNull(),
+  riskLevel: text("risk_level", { enum: ["low", "medium", "high", "critical"] }),
+  headSha: text("head_sha").notNull(),
+  baseSha: text("base_sha").notNull(),
+  mergeCommitSha: text("merge_commit_sha"),
+  requiredApprovals: integer("required_approvals").notNull().default(1),
+  currentApprovals: integer("current_approvals").notNull().default(0),
+  isDraft: integer("is_draft", { mode: "boolean" }).notNull().default(false),
+  metadata: text("metadata", { mode: "json" }),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+  mergedAt: text("merged_at"),
+  closedAt: text("closed_at"),
+});
+
+export const prChanges = sqliteTable("pr_changes", {
+  id: text("id").primaryKey(),
+  prId: text("pr_id").notNull().references(() => pullRequests.id),
+  filePath: text("file_path").notNull(),
+  changeType: text("change_type", { enum: ["added", "modified", "deleted"] }).notNull(),
+  additions: integer("additions").notNull().default(0),
+  deletions: integer("deletions").notNull().default(0),
+  patch: text("patch"),
+});
+
+export const prApprovals = sqliteTable("pr_approvals", {
+  id: text("id").primaryKey(),
+  prId: text("pr_id").notNull().references(() => pullRequests.id),
+  reviewer: text("reviewer").notNull(),
+  reviewerType: text("reviewer_type", { enum: ["agent", "human"] }),
+  action: text("action", { enum: ["approved", "rejected", "bypassed"] }).notNull(),
+  comment: text("comment"),
+  bypassReason: text("bypass_reason"),
+  incidentId: text("incident_id"),
+  createdAt: text("created_at").notNull(),
+});
+
+export const ciFailures = sqliteTable("ci_failures", {
+  id: text("id").primaryKey(),
+  prId: text("pr_id").notNull().references(() => pullRequests.id),
+  checkName: text("check_name").notNull(),
+  checkType: text("check_type", {
+    enum: ["lint", "format", "type", "build", "test", "security", "other"],
+  }).notNull(),
+  status: text("status").notNull(),
+  message: text("message").notNull(),
+  rawOutput: text("raw_output"),
+  fixableType: text("fixable_type", { enum: ["auto", "manual", "unknown"] }),
+  createdAt: text("created_at").notNull(),
+  resolvedAt: text("resolved_at"),
+});
+
+export const fixAttempts = sqliteTable("fix_attempts", {
+  id: text("id").primaryKey(),
+  failureId: text("failure_id").notNull().references(() => ciFailures.id),
+  agentId: text("agent_id").notNull().references(() => agents.id),
+  attemptNumber: integer("attempt_number").notNull(),
+  strategyType: text("strategy_type").notNull(),
+  commandsExecuted: text("commands_executed", { mode: "json" }),
+  filesChanged: text("files_changed", { mode: "json" }),
+  success: integer("success", { mode: "boolean" }).notNull(),
+  errorMessage: text("error_message"),
+  commitSha: text("commit_sha"),
+  startedAt: text("started_at").notNull(),
+  completedAt: text("completed_at"),
+});
+
+export const agentActivities = sqliteTable("agent_activities", {
+  id: text("id").primaryKey(),
+  agentId: text("agent_id").notNull().references(() => agents.id),
+  activityType: text("activity_type", {
+    enum: [
+      "task_assigned",
+      "task_started",
+      "task_completed",
+      "task_failed",
+      "pr_created",
+      "pr_updated",
+      "fix_applied",
+      "conflict_detected",
+      "escalated_to_human",
+    ],
+  }).notNull(),
+  prId: text("pr_id").references(() => pullRequests.id),
+  taskId: text("task_id"),
+  details: text("details", { mode: "json" }),
+  createdAt: text("created_at").notNull(),
+});
+
+export const coordinatorTasks = sqliteTable("coordinator_tasks", {
+  id: text("id").primaryKey(),
+  prId: text("pr_id").notNull().references(() => pullRequests.id),
+  state: text("state").notNull(),
+  failureType: text("failure_type"),
+  assignedAgentId: text("assigned_agent_id").references(() => agents.id),
+  retryCount: integer("retry_count").notNull().default(0),
+  maxRetries: integer("max_retries").notNull().default(3),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+  resolvedAt: text("resolved_at"),
+});
