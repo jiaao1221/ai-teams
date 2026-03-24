@@ -16,6 +16,28 @@ const PHASES = [
 interface Artifact { id: string; type: string; name: string; content?: string; createdAt: string; }
 interface Gate { id?: string; name: string; status: string; fromPhase?: string; toPhase?: string; evalResult?: unknown; }
 
+const PHASE_LABELS: Record<string, string> = {
+  brainstorming: "需求规格",
+  ui_design: "UI 设计",
+  planning: "架构设计",
+  detailed_design: "详细设计",
+  implementing: "开发",
+  security_audit: "安全审计",
+  finishing: "集成验证",
+  delivery: "交付部署",
+  operations: "持续运营",
+  iteration: "版本迭代",
+};
+
+function gateDisplayName(gate: Gate): string {
+  if (gate.fromPhase && gate.toPhase) {
+    const from = PHASE_LABELS[gate.fromPhase] || gate.fromPhase;
+    const to = PHASE_LABELS[gate.toPhase] || gate.toPhase;
+    return `${from} → ${to}`;
+  }
+  return gate.name;
+}
+
 interface Props {
   currentPhase: string;
   gates: Gate[];
@@ -78,7 +100,7 @@ export function PhaseSidebar({ currentPhase, gates, artifacts, onArtifactClick, 
                 onMouseLeave={isClickable ? (e) => { e.currentTarget.style.background = 'transparent'; } : undefined}
               >
                 <span>{g.status === "passed" ? "✓" : g.status === "waiting_human" ? "⏳" : "○"}</span>
-                <span>{g.name}</span>
+                <span>{gateDisplayName(g)}</span>
                 {isClickable && <span className="ml-auto text-[10px]">点击审批</span>}
               </div>
             );

@@ -7,6 +7,7 @@ import { WorkflowEngine } from "@/lib/orchestrator/engine";
 import { WorkflowRunner } from "@/lib/orchestrator/runner";
 import { buildDefaultGraph } from "@/lib/orchestrator/default-graph";
 import { createGateEvaluator } from "@/lib/orchestrator/create-gate-evaluator";
+import { getAnthropicApiKey } from "@/lib/llm/anthropic";
 
 export const runtime = "nodejs";
 
@@ -16,7 +17,7 @@ export async function POST(
 ) {
   const { id, gateId } = await params;
   const db = getDb();
-  const apiKey = req.headers.get("x-api-key") || process.env.ANTHROPIC_API_KEY;
+  const apiKey = req.headers.get("x-api-key") || getAnthropicApiKey();
 
   const wfRepo = new WorkflowRepository(db);
   const wf = wfRepo.findById(id);
@@ -36,7 +37,7 @@ export async function POST(
     apiKey: apiKey ?? undefined,
     projectId: wf.projectId,
     provider: "anthropic",
-    model: "claude-sonnet-4-6",
+    model: process.env.ANTHROPIC_MODEL || "kimi-k2.5",
   }));
   await runner.resumeAfterGateDecision(run.id, gateId, { approved: true });
 

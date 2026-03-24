@@ -1,6 +1,10 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { LLMProvider, ChatRequest, ChatResponse, ChatMessage, ToolCall } from "./types";
 
+export function getAnthropicApiKey(): string | undefined {
+  return process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN;
+}
+
 export function createAnthropicProvider(apiKey: string): LLMProvider {
   return new AnthropicProvider(apiKey);
 }
@@ -30,11 +34,19 @@ export class AnthropicProvider implements LLMProvider {
   async chat(request: ChatRequest): Promise<ChatResponse> {
     const { system, messages } = this.formatMessages(request.messages);
     const response = await this.client.messages.create({
-      model: request.model || "claude-sonnet-4-6",
+      model: request.model || process.env.ANTHROPIC_MODEL || "kimi-k2.5",
       max_tokens: request.maxTokens || 4096,
       temperature: request.temperature,
       system,
       messages,
+      tools: request.tools?.map(t => ({
+        name: t.name,
+        description: t.description,
+        input_schema: {
+          type: "object" as const,
+          ...t.parameters,
+        },
+      })),
     });
 
     const content = response.content

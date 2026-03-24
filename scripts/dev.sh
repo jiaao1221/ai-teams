@@ -52,4 +52,6 @@ if [ -n "$_PIDS" ]; then
   sleep 1
 fi
 
+# 绑定到 0.0.0.0 允许公网访问
+# Turbopack HMR WebSocket 会自动适配访问的主机名
 exec npx next dev -H 0.0.0.0 -p "$_PORT"

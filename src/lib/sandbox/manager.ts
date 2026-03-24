@@ -1,4 +1,6 @@
 import Docker from "dockerode";
+import { mkdir } from "fs/promises";
+import path from "path";
 
 export interface SandboxConfig {
   projectId: string;
@@ -40,7 +42,12 @@ export class SandboxManager {
       : new Docker();
   }
 
-  buildContainerConfig(config: SandboxConfig): ContainerConfig {
+  buildContainerConfig(config: SandboxConfig, hostProjectDir?: string): ContainerConfig {
+    const binds: string[] = [];
+    if (hostProjectDir) {
+      binds.push(`${hostProjectDir}:/home/sandbox/workspace`);
+    }
+
     return {
       Image: config.image,
       Cmd: ["sleep", "infinity"],
@@ -49,15 +56,23 @@ export class SandboxManager {
         NanoCpus: (config.cpuLimit || 1) * 1e9,
         NetworkMode: config.networkDisabled ? "none" : "bridge",
         SecurityOpt: ["no-new-privileges"],
-        Binds: [],
+        Binds: binds,
       },
       WorkingDir: "/home/sandbox/workspace",
       User: "sandbox",
     };
   }
 
+  private getHostProjectDir(projectId: string): string {
+    return path.join(process.cwd(), "data/sandboxes", projectId, "workspace");
+  }
+
   async create(config: SandboxConfig): Promise<string> {
-    const containerConfig = this.buildContainerConfig(config);
+    // Create host directory for sandbox
+    const hostProjectDir = this.getHostProjectDir(config.projectId);
+    await mkdir(hostProjectDir, { recursive: true });
+
+    const containerConfig = this.buildContainerConfig(config, hostProjectDir);
     const container = await this.docker.createContainer(containerConfig as Docker.ContainerCreateOptions);
     await container.start();
     this.containers.set(config.projectId, container);
@@ -95,5 +110,9 @@ export class SandboxManager {
     for (const projectId of this.containers.keys()) {
       await this.destroy(projectId);
     }
+  }
+
+  getWorkspacePath(projectId: string): string {
+    return this.getHostProjectDir(projectId);
   }
 }

@@ -135,3 +135,26 @@ export const knowledgeBase = sqliteTable("knowledge_base", {
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
 });
+
+export const parallelDevTasks = sqliteTable("parallel_dev_tasks", {
+  id: text("id").primaryKey(),
+  projectId: text("project_id").notNull().references(() => projects.id),
+  workflowRunId: text("workflow_run_id").notNull().references(() => workflowRuns.id),
+  taskId: text("task_id").notNull(),
+  title: text("title").notNull(),
+  description: text("description").notNull().default(""),
+  targetFiles: text("target_files", { mode: "json" }).notNull().default("[]"),
+  dependencies: text("dependencies", { mode: "json" }).notNull().default("[]"),
+  requiredCapabilities: text("required_capabilities", { mode: "json" }).notNull().default("[]"),
+  complexity: text("complexity", { enum: ["S", "M", "L", "XL"] }).notNull().default("M"),
+  status: text("status", { enum: ["pending", "running", "reviewing", "completed", "failed"] }).notNull().default("pending"),
+  assignedAgentId: text("assigned_agent_id"),
+  worktreePath: text("worktree_path"),
+  attempts: integer("attempts").notNull().default(0),
+  maxRetries: integer("max_retries").notNull().default(2),
+  reviewResult: text("review_result"),
+  errorMessage: text("error_message"),
+  startedAt: text("started_at"),
+  completedAt: text("completed_at"),
+  createdAt: text("created_at").notNull(),
+});

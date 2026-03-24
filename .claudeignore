@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+
+# Build output
+.next/
+out/
+build/
+
+# Data / runtime
+data/
+
+# Worktrees (stale copies of the repo)
+.claude/worktrees/
+
+# Drizzle snapshots (large JSON, auto-generated)
+drizzle/meta/*.json
+
+# Package lock (large, not useful for code understanding)
+package-lock.json
+
+# Misc
+.DS_Store
+*.pem
+.vercel
+coverage/
+.pnp.*
+.yarn/

@@ -5,7 +5,7 @@ import { workflowEvents } from "../schema";
 
 interface AppendEventInput {
   workflowId: string;
-  runId: string;
+  runId: string | null;
   type: string;
   payload: Record<string, unknown>;
 }

@@ -7,14 +7,14 @@ import { ArtifactRepository } from "@/lib/db/repositories/artifact";
 import { WorkflowEngine } from "@/lib/orchestrator/engine";
 import { WorkflowRunner } from "@/lib/orchestrator/runner";
 import { buildDefaultGraph } from "@/lib/orchestrator/default-graph";
-import { createAnthropicProvider } from "@/lib/llm/anthropic";
+import { createAnthropicProvider, getAnthropicApiKey } from "@/lib/llm/anthropic";
 import { createGateEvaluator } from "@/lib/orchestrator/create-gate-evaluator";
 
 export const runtime = "nodejs";
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const apiKey = req.headers.get("x-api-key") || process.env.ANTHROPIC_API_KEY;
+  const apiKey = req.headers.get("x-api-key") || getAnthropicApiKey();
   const db = getDb();
 
   const wfRepo = new WorkflowRepository(db);
@@ -22,7 +22,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (!wf) return NextResponse.json({ error: "工作流不存在" }, { status: 404 });
 
   const service = new BrainstormChatService(db, (key) =>
-    createAnthropicProvider(key || apiKey || process.env.ANTHROPIC_API_KEY!)
+    createAnthropicProvider(key || apiKey || getAnthropicApiKey()!)
   );
   const spec = await service.generateSpec(id);
 
@@ -36,7 +36,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     apiKey: apiKey ?? undefined,
     projectId: wf.projectId,
     provider: "anthropic",
-    model: "claude-sonnet-4-6",
+    model: process.env.ANTHROPIC_MODEL || "kimi-k2.5",
   }));
   await runner.resumeAfterBrainstorming(run.id, spec.content);
 

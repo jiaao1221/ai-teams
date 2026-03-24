@@ -94,6 +94,11 @@ export default function HomePage() {
     setDeleteConfirm(null);
   };
 
+  // Debug: log state changes
+  useEffect(() => {
+    console.log("Name changed:", name, "Button disabled:", creating || !name.trim());
+  }, [name, creating]);
+
   return (
     <div className="flex-1 p-8 max-w-3xl mx-auto w-full animate-fade-in">
       <div className="mb-8">
@@ -111,10 +116,11 @@ export default function HomePage() {
           <input
             value={name}
             onChange={e => setName(e.target.value)}
-            onKeyDown={e => e.key === "Enter" && !creating && createProject()}
+            onKeyDown={e => e.key === "Enter" && !creating && name.trim() && createProject()}
             placeholder="项目名称..."
             className="input flex-1"
             disabled={creating}
+            autoFocus
           />
           <button
             onClick={createProject}
