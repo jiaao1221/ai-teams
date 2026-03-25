@@ -567,7 +567,8 @@ ENABLE_PARALLEL_DEV (默认: false)
 
 | 日期 | 提交 | 修改内容 |
 |------|------|----------|
-| 2026-03-25 | - | feat: 新增产出物分块存储、自动合并服务、代码结构检查、静态分析、GitHub Webhook 优化 |
+| 2026-03-25 | f72bae7 | fix: 修复测试失败并完善 GitHub Webhook Handler，所有 824 个测试通过 |
+| 2026-03-25 | d82da24 | feat: 新增产出物分块存储、自动合并服务、代码结构检查、静态分析、GitHub Webhook 优化 |
 | 2026-03-25 | - | docs: 创建 FEATURES.md 特性说明文档，添加项目开发规范（文档维护、TDD流程、代码质量原则） |
 | 2026-03-25 | 13d5dde | feat(gates): implement SmartConflictResolver via TDD (Phase 8.3) |
 | 2026-03-25 | 4d943b0 | feat(gates): implement AgentSandbox via TDD (Phase 8.2) |
