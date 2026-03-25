@@ -298,3 +298,15 @@ export const coordinatorTasks = sqliteTable("coordinator_tasks", {
   updatedAt: text("updated_at").notNull(),
   resolvedAt: text("resolved_at"),
 });
+
+// ============================================================================
+// Artifact Chunking Tables (for large files)
+// ============================================================================
+
+export const artifactChunks = sqliteTable("artifact_chunks", {
+  id: text("id").primaryKey(),
+  artifactId: text("artifact_id").notNull().references(() => artifacts.id),
+  chunkIndex: integer("chunk_index").notNull(),
+  content: text("content").notNull(),
+  createdAt: text("created_at").notNull(),
+});

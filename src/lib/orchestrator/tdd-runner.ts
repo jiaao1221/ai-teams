@@ -126,6 +126,10 @@ Use available tools to create files and run tests. Work in directory: ${this.wor
 
     let testWritten = false;
     let implWritten = false;
+    let testRunCount = 0;
+    let redPhaseVerified = false;
+    let greenPhaseReached = false;
+    let refactorPrompted = false;
 
     try {
       while (this.iteration < this.options.maxIterations!) {
@@ -156,8 +160,18 @@ Use available tools to create files and run tests. Work in directory: ${this.wor
               testWritten = true;
               this.setState("red");
             } else if (path === task.implFile || path.endsWith(".js") || path.endsWith(".ts")) {
+              // ENFORCE: Implementation cannot be written before test
+              if (!testWritten) {
+                return {
+                  success: false,
+                  taskId: task.id,
+                  testFile: task.testFile,
+                  implFile: task.implFile,
+                  cycles: this.iteration,
+                  error: `TDD 违规：必须先写测试文件，再写实现文件。检测到实现文件 ${path} 在测试文件之前被创建。`,
+                };
+              }
               implWritten = true;
-              this.setState("green");
             }
           }
 
@@ -165,19 +179,54 @@ Use available tools to create files and run tests. Work in directory: ${this.wor
           if (toolCall.name === "shell" || toolCall.name === "file_write") {
             if (testWritten) {
               const testResult = await this.execTest(task.testFile);
+              testRunCount++;
+
+              // ENFORCE: First test run must fail (RED phase)
+              if (testRunCount === 1 && testResult.passed && this.options.requireFailingTestFirst) {
+                return {
+                  success: false,
+                  taskId: task.id,
+                  testFile: task.testFile,
+                  implFile: task.implFile,
+                  cycles: this.iteration,
+                  error: `TDD RED 阶段验证失败：测试第一次运行就通过了。正确的 TDD 流程要求测试先失败（RED），然后写实现让测试通过（GREEN）。请确保测试用例先验证尚未实现的功能。`,
+                };
+              }
+
+              // Mark RED phase as verified if test fails on first run
+              if (testRunCount === 1 && !testResult.passed) {
+                redPhaseVerified = true;
+              }
+
               if (testResult.passed && implWritten) {
-                this.setState("green");
-                // Task seems complete
-                if (this.iteration > 3) {
-                  this.setState("complete");
-                  return {
-                    success: true,
-                    taskId: task.id,
-                    testFile: task.testFile,
-                    implFile: task.implFile,
-                    cycles: this.iteration,
-                  };
+                if (!greenPhaseReached) {
+                  // First time reaching GREEN (after RED)
+                  greenPhaseReached = true;
+                  this.setState("green");
+
+                  // Prompt for REFACTOR phase
+                  if (!refactorPrompted) {
+                    refactorPrompted = true;
+                    messages.push({
+                      role: "system",
+                      content: "✅ GREEN phase complete: Tests are passing. Now enter REFACTOR phase: clean up the code while keeping tests green. Improve readability, remove duplication, but DO NOT change behavior.",
+                    });
+                  }
+                } else if (greenPhaseReached && this.state === "green") {
+                  // Already in GREEN, writing impl again = entering REFACTOR
+                  this.setState("refactor");
                 }
+              } else if (!testResult.passed && greenPhaseReached) {
+                // Tests were passing (GREEN) but now fail - this is bad during refactor
+                this.setState("failed");
+                return {
+                  success: false,
+                  taskId: task.id,
+                  testFile: task.testFile,
+                  implFile: task.implFile,
+                  cycles: this.iteration,
+                  error: `TDD REFACTOR 阶段验证失败：重构导致测试失败。在重构过程中必须保持测试通过。错误：${testResult.output.slice(0, 200)}`,
+                };
               }
             }
           }

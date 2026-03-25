@@ -620,13 +620,15 @@ export class WorkflowRunner {
           .find((a) => a.name === relativePath);
 
         if (existing) {
-          this.artifactRepo.updateContent(existing.id, content);
+          // Use chunked update for large files
+          this.artifactRepo.updateContentWithChunking(existing.id, content);
         } else {
-          this.artifactRepo.create({
+          // Use chunked storage for large files (automatically handles chunking)
+          this.artifactRepo.createWithChunking({
             projectId: this.projectId,
             type: "code",
             name: relativePath,
-            content: content.slice(0, 10000), // Store first 10KB
+            content,
             contentRef: filePath,
             producedBy,
           });

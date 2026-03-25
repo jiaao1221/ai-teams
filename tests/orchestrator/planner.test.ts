@@ -87,6 +87,184 @@ describe("Planner", () => {
 
       expect(() => Planner.parseTasks(incompleteOutput)).toThrow();
     });
+
+    it("should parse JSON inside markdown code block", () => {
+      const markdownJson = `
+Here is the task plan:
+
+\`\`\`json
+{
+  "tasks": [
+    {
+      "id": "task-001",
+      "name": "Setup Database",
+      "description": "Create database schema",
+      "testFile": "tests/db.test.ts",
+      "implFile": "src/db.ts",
+      "dependencies": []
+    }
+  ]
+}
+\`\`\`
+
+Please implement these tasks.
+`;
+
+      const result = Planner.parseTasks(markdownJson);
+
+      expect(result.tasks).toHaveLength(1);
+      expect(result.tasks[0].id).toBe("task-001");
+      expect(result.tasks[0].name).toBe("Setup Database");
+    });
+
+    it("should auto-generate task IDs when missing", () => {
+      const outputWithoutIds = JSON.stringify({
+        tasks: [
+          {
+            name: "Task One",
+            description: "First task description",
+            testFile: "tests/t1.test.ts",
+            implFile: "src/t1.ts",
+            dependencies: [],
+          },
+          {
+            name: "Task Two",
+            description: "Second task description",
+            testFile: "tests/t2.test.ts",
+            "implFile": "src/t2.ts",
+            dependencies: [],
+          },
+        ],
+      });
+
+      const result = Planner.parseTasks(outputWithoutIds);
+
+      expect(result.tasks[0].id).toBe("task-1");
+      expect(result.tasks[1].id).toBe("task-2");
+    });
+
+    it("should infer missing file paths from task name", () => {
+      const outputWithMissingFiles = JSON.stringify({
+        tasks: [
+          {
+            id: "auth-login",
+            name: "User Login",
+            description: "Implement user login",
+            // missing testFile and implFile
+            dependencies: [],
+          },
+        ],
+      });
+
+      const result = Planner.parseTasks(outputWithMissingFiles);
+
+      expect(result.tasks[0].testFile).toBeDefined();
+      expect(result.tasks[0].implFile).toBeDefined();
+      expect(result.tasks[0].testFile).toMatch(/\.test\.(ts|js)$/);
+      expect(result.tasks[0].implFile).toMatch(/\.(ts|js)$/);
+    });
+
+    it("should handle tasks with dependencies referencing task numbers", () => {
+      const planningOutput = `
+### Task 1: Database Setup
+- Description: Setup database
+- Test File: tests/db.test.ts
+- Implementation File: src/db.ts
+- Dependencies: []
+
+### Task 2: API Layer
+- Description: Create API
+- Test File: tests/api.test.ts
+- Implementation File: src/api.ts
+- Dependencies: [Task 1]
+`;
+
+      const result = Planner.parseTasks(planningOutput);
+
+      expect(result.tasks).toHaveLength(2);
+      expect(result.tasks[0].dependencies).toEqual([]);
+      expect(result.tasks[1].dependencies).toContain("task-1");
+    });
+
+    it("should detect duplicate task IDs", () => {
+      const tasksWithDuplicates = [
+        {
+          id: "same-id",
+          name: "Task One",
+          description: "First task",
+          testFile: "tests/t1.test.ts",
+          implFile: "src/t1.ts",
+          dependencies: [],
+        },
+        {
+          id: "same-id", // Duplicate!
+          name: "Task Two",
+          description: "Second task",
+          testFile: "tests/t2.test.ts",
+          implFile: "src/t2.ts",
+          dependencies: [],
+        },
+      ];
+
+      const result = Planner.validateAndFixTasks(tasksWithDuplicates);
+
+      expect(result.issues.length).toBeGreaterThan(0);
+      expect(result.issues.some(i => i.includes("duplicate"))).toBe(true);
+      // Should fix by renaming second task
+      expect(result.tasks[1].id).not.toBe("same-id");
+    });
+
+    it("should detect and report circular dependencies", () => {
+      const tasksWithCycle = [
+        {
+          id: "task-a",
+          name: "Task A",
+          description: "Task A",
+          testFile: "tests/a.test.ts",
+          implFile: "src/a.ts",
+          dependencies: ["task-c"],
+        },
+        {
+          id: "task-b",
+          name: "Task B",
+          description: "Task B",
+          testFile: "tests/b.test.ts",
+          implFile: "src/b.ts",
+          dependencies: ["task-a"],
+        },
+        {
+          id: "task-c",
+          name: "Task C",
+          description: "Task C",
+          testFile: "tests/c.test.ts",
+          implFile: "src/c.ts",
+          dependencies: ["task-b"],
+        },
+      ];
+
+      const result = Planner.validateAndFixTasks(tasksWithCycle);
+
+      expect(result.valid).toBe(false);
+      expect(result.issues.some(i => i.toLowerCase().includes("circular"))).toBe(true);
+    });
+
+    it("should report missing dependencies", () => {
+      const tasksWithMissingDep = [
+        {
+          id: "task-1",
+          name: "Task One",
+          description: "Task one",
+          testFile: "tests/t1.test.ts",
+          implFile: "src/t1.ts",
+          dependencies: ["non-existent-task"],
+        },
+      ];
+
+      const result = Planner.validateAndFixTasks(tasksWithMissingDep);
+
+      expect(result.valid).toBe(false);
+      expect(result.issues.some(i => i.includes("missing dependency"))).toBe(true);
+    });
   });
 
   describe("buildDependencyGraph", () => {
