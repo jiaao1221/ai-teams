@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { GitHubWebhookHandler } from '@/lib/gates/github-webhook-handler';
+import { SubmissionCoordinator } from '@/lib/gates/submission-coordinator';
 
 export const runtime = 'nodejs';
 
@@ -8,7 +9,10 @@ let handler: GitHubWebhookHandler | null = null;
 
 function getHandler(): GitHubWebhookHandler {
   if (!handler) {
-    handler = new GitHubWebhookHandler();
+    // TODO: Initialize with proper coordinator and repositories
+    const mockCoordinator = {} as SubmissionCoordinator;
+    const secret = process.env.GITHUB_WEBHOOK_SECRET || '';
+    handler = new GitHubWebhookHandler(mockCoordinator, secret);
   }
   return handler;
 }
