@@ -5,6 +5,7 @@ import type { LLMProvider, ChatRequest, ChatResponse } from "@/lib/llm/types";
 function mockJudgeProvider(scores: Array<{ dimension: string; score: number; reason: string }>): LLMProvider {
   return {
     name: "mock",
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
     chat: vi.fn(async (_req: ChatRequest): Promise<ChatResponse> => ({
       content: JSON.stringify(scores),
       tokenUsage: { input: 100, output: 50 },
@@ -261,8 +262,8 @@ describe("GateEvaluator", () => {
     const provider = mockJudgeProvider([]);
     const evaluator = new GateEvaluator(provider, "test-model", null, "proj-1");
     const result = await evaluator.evaluate(
-      "brainstorming" as any,
-      "brainstorming" as any,
+      "brainstorming" as WorkflowPhase,
+      "brainstorming" as WorkflowPhase,
       "content",
       "project",
     );
@@ -400,7 +401,7 @@ describe("GateEvaluator", () => {
       const mockSandbox = {
         exec: vi.fn().mockResolvedValue({ stdout: "Tests passed!", exitCode: 0 }),
       };
-      const evaluator = new GateEvaluator(provider, "test-model", mockSandbox as any, "proj-1");
+      const evaluator = new GateEvaluator(provider, "test-model", mockSandbox as unknown as SandboxManager, "proj-1");
       const result = await evaluator.evaluate("implementing", "finishing", "Code implementation complete", "Test project");
 
       expect(result.passed).toBe(true);
@@ -415,7 +416,7 @@ describe("GateEvaluator", () => {
       const mockSandbox = {
         exec: vi.fn().mockResolvedValue({ stdout: "FAIL: 3 tests failed", exitCode: 1 }),
       };
-      const evaluator = new GateEvaluator(provider, "test-model", mockSandbox as any, "proj-1");
+      const evaluator = new GateEvaluator(provider, "test-model", mockSandbox as unknown as SandboxManager, "proj-1");
       const result = await evaluator.evaluate("implementing", "finishing", "Code implementation complete", "Test project");
 
       expect(result.passed).toBe(false);
@@ -430,7 +431,7 @@ describe("GateEvaluator", () => {
       const mockSandbox = {
         exec: vi.fn().mockResolvedValue({ stdout: "Coverage: 85%", exitCode: 0 }),
       };
-      const evaluator = new GateEvaluator(provider, "test-model", mockSandbox as any, "proj-1");
+      const evaluator = new GateEvaluator(provider, "test-model", mockSandbox as unknown as SandboxManager, "proj-1");
       const result = await evaluator.evaluate("finishing", "delivery", "## Docker Configuration\nDockerfile\n## Smoke Tests\nHealth check", "Test project");
 
       expect(result.passed).toBe(true);
@@ -445,7 +446,7 @@ describe("GateEvaluator", () => {
       const mockSandbox = {
         exec: vi.fn().mockResolvedValue({ stdout: "Coverage: 30%", exitCode: 0 }),
       };
-      const evaluator = new GateEvaluator(provider, "test-model", mockSandbox as any, "proj-1");
+      const evaluator = new GateEvaluator(provider, "test-model", mockSandbox as unknown as SandboxManager, "proj-1");
       const result = await evaluator.evaluate("finishing", "delivery", "## Docker Configuration\nDockerfile\n## Smoke Tests\nHealth check", "Test project");
 
       expect(result.passed).toBe(false);

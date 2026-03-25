@@ -200,7 +200,7 @@ export class PullRequestRepository {
     return this.listByStatus(projectId, attentionStatuses)
   }
 
-  private mapRecord(record: any) {
+  private mapRecord(record: Record<string, unknown>) {
     return {
       ...record,
       isDraft: Boolean(record.isDraft),

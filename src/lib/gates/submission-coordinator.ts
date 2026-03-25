@@ -272,7 +272,8 @@ export class SubmissionCoordinator {
   async onApproval(
     prId: string,
     reviewer: string,
-    options: { comment?: string } = {}
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    _options: { comment?: string } = {}
   ): Promise<void> {
     const pr = await this.repos.pullRequest.findById(prId);
     if (!pr) return;
@@ -354,7 +355,10 @@ export class SubmissionCoordinator {
   /**
    * Handle pull_request webhook event
    */
-  async handlePullRequestEvent(action: string, payload: WebhookPayload): Promise<void> {
+  async handlePullRequestEvent(action: string,
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    _payload: WebhookPayload
+  ): Promise<void> {
     console.log(`[SubmissionCoordinator] PR event: ${action}`);
     // TODO: Implement PR event handling
   }
