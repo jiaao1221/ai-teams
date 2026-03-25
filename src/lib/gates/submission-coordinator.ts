@@ -94,6 +94,20 @@ export class SubmissionCoordinator {
   ) {}
 
   /**
+   * Check if git provider is available
+   */
+  hasGitProvider(): boolean {
+    return !!this.gitProvider;
+  }
+
+  /**
+   * Merge PR via git provider
+   */
+  async mergePR(prNumber: number, options: { method?: 'squash' | 'merge' | 'rebase'; commitTitle?: string }): Promise<void> {
+    await this.gitProvider.mergePR(prNumber, options);
+  }
+
+  /**
    * Create a new PR and track it in the database
    */
   async createPR(params: CreatePRParams): Promise<{ id: string; prNumber: number }> {
@@ -366,7 +380,15 @@ export class SubmissionCoordinator {
   /**
    * Handle pull_request_review webhook event
    */
-  async handlePullRequestReview(data: { state: string; reviewer?: string }): Promise<void> {
+  async handlePullRequestReview(data: {
+    state: string;
+    reviewer?: string;
+    prId?: number;
+    prNumber?: number;
+    reviewId?: number;
+    comment?: string;
+    shouldMerge?: boolean;
+  }): Promise<void> {
     console.log(`[SubmissionCoordinator] PR review: ${data.state}`);
     // TODO: Implement review handling
   }

@@ -19,7 +19,7 @@ export class ReviewerAgent {
     // 1. 执行基础静态检查
     const comments: ReviewComment[] = []
     const eslintCheck = this.checkEslint(input.files, comments)
-    const typescriptCheck = this.checkTypescript(input.files, comments)
+    const typescriptCheck = this.checkTypescript(input.files)
     const testsCheck = this.checkTests(input.files)
     const complexityCheck = this.checkComplexity(input.files, comments)
     const securityCheck = this.checkSecurity(input.files, comments)

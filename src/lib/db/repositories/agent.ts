@@ -51,6 +51,10 @@ export class AgentRepository {
     return this.db.select().from(agents).where(eq(agents.name, name)).get();
   }
 
+  findByRole(role: string) {
+    return this.db.select().from(agents).where(eq(agents.role, role)).all();
+  }
+
   findOrCreateBrainstormAgent(llmConfig: Record<string, unknown>) {
     const existing = this.findByName("brainstorm-agent");
     if (existing) return existing;

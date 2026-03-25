@@ -62,6 +62,7 @@ export interface RollbackResult {
   prNumber?: number
   branch?: string
   requiresApproval?: boolean
+  error?: string
 }
 
 export interface ApprovalGate {
@@ -287,12 +288,12 @@ export class ApprovalSystem {
   ): Promise<ApprovalResult> {
     // Check if bypass is allowed
     if (!this.options.bypassAllowed) {
-      return { approved: false, bypassed: false, error: 'Bypass not allowed' }
+      return { approved: false, status: 'pending', bypassed: false, error: 'Bypass not allowed' }
     }
 
     // Check if user has bypass role
     if (this.options.bypassRoles && !this.options.bypassRoles.some((role) => user.includes(role))) {
-      return { approved: false, bypassed: false, error: 'Unauthorized to bypass' }
+      return { approved: false, status: 'pending', bypassed: false, error: 'Unauthorized to bypass' }
     }
 
     const request = this.requests.get(requestId)

@@ -204,7 +204,7 @@ export class PullRequestRepository {
     return {
       ...record,
       isDraft: Boolean(record.isDraft),
-      metadata: record.metadata ? JSON.parse(record.metadata) : null,
+      metadata: typeof record.metadata === "string" ? JSON.parse(record.metadata) : null,
     }
   }
 }
@@ -276,7 +276,7 @@ export class FixAttemptRepository {
       strategyType: input.strategyType,
       commandsExecuted: input.commandsExecuted ? JSON.stringify(input.commandsExecuted) : null,
       filesChanged: input.filesChanged ? JSON.stringify(input.filesChanged) : null,
-      success: input.success ? 1 : 0,
+      success: input.success,
       errorMessage: input.errorMessage ?? null,
       commitSha: input.commitSha ?? null,
       startedAt: new Date().toISOString(),
@@ -304,8 +304,8 @@ export class FixAttemptRepository {
     return results.map((r) => ({
       ...r,
       success: Boolean(r.success),
-      commandsExecuted: r.commandsExecuted ? JSON.parse(r.commandsExecuted) : null,
-      filesChanged: r.filesChanged ? JSON.parse(r.filesChanged) : null,
+      commandsExecuted: typeof r.commandsExecuted === "string" ? JSON.parse(r.commandsExecuted) : null,
+      filesChanged: typeof r.filesChanged === "string" ? JSON.parse(r.filesChanged) : null,
     }))
   }
 
@@ -320,8 +320,7 @@ export class FixAttemptRepository {
 
     if (results.length === 0) return 0
 
-    // Handle both boolean and integer (0/1) return types from SQLite
-    const successCount = results.filter((r) => r.success === true || r.success === 1).length
+    const successCount = results.filter((r) => r.success).length
     return Math.round((successCount / results.length) * 100) / 100
   }
 }

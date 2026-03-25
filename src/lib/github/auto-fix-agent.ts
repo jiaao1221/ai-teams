@@ -209,7 +209,7 @@ export class AgentAutoFixer {
     Array<{
       user: string
       body: string
-      files?: Array<{ path: string; line?: number; message: string; severity: string }>
+      files?: Array<{ path: string; line?: number; message: string; severity: 'error' | 'warning' | 'info' }>
     }>
   > {
     // 通过 GitHub API 获取 PR 评论

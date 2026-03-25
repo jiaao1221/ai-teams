@@ -27,7 +27,7 @@ interface Submission {
 }
 
 interface FailureRecord {
-  type: 'ci' | 'review' | 'lint' | 'test' | 'build'
+  type: 'ci' | 'review' | 'lint' | 'test' | 'build' | 'security'
   source: string // 哪个检查/检视人
   message: string
   details?: Record<string, unknown>

@@ -131,7 +131,7 @@ export class GitHubWebhookHandler {
           prId: payload.pull_request.id,
           prNumber: payload.pull_request.number,
           title: payload.pull_request.title,
-          branch: payload.pull_request.head?.ref,
+          branch: (payload.pull_request.head as unknown as { ref?: string })?.ref,
         } as unknown as WebhookPayload);
       }
     }

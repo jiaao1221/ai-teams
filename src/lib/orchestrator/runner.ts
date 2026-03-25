@@ -17,7 +17,7 @@ import { AgentTool } from "../agents/tools/index";
 import { join } from "path";
 import { glob } from "glob";
 import { readFile } from "fs/promises";
-import { PhaseGraph } from "./phase-graph";
+// import { PhaseGraph } from "./phase-graph";
 import { RetryTracker } from "./retry";
 import { SubWorkflowManager } from "./sub-workflow";
 import { Planner, TaskPlan, PlannedTask } from "./planner";
@@ -263,9 +263,9 @@ export class WorkflowRunner {
   /**
    * Store PR reference in artifacts
    */
-  private storePRReference(phase: string, prData: { id: string; prNumber: number }): void {
+  private storePRReference(phase: WorkflowPhase, prData: { id: string; prNumber: number }): void {
     const content = JSON.stringify(prData, null, 2);
-    this.upsertPhaseArtifact(phase, `pr-${phase}`, content, { prNumber: prData.prNumber });
+    this.upsertPhaseArtifact(phase, `pr-${phase}`, content);
   }
 
   /**
@@ -286,7 +286,7 @@ export class WorkflowRunner {
     const agents = this.agentRepo.findByRole('fixer');
     const availableAgents = agents.map(a => ({
       id: a.id,
-      capabilities: a.tools || ['general'],
+      capabilities: Array.isArray(a.tools) ? a.tools as string[] : ['general'],
     }));
 
     const result = await this.submissionCoordinator.dispatchFix(prId, availableAgents);
@@ -314,9 +314,9 @@ export class WorkflowRunner {
    * Merge PR and continue workflow
    */
   async mergePRAndContinue(prId: string, prNumber: number): Promise<void> {
-    if (!this.submissionCoordinator?.gitProvider) return;
+    if (!this.submissionCoordinator?.hasGitProvider()) return;
 
-    await this.submissionCoordinator.gitProvider.mergePR(prNumber, {
+    await this.submissionCoordinator.mergePR(prNumber, {
       method: 'squash',
       commitTitle: `feat: AI implementation for ${this.projectId}`,
     });
@@ -1054,6 +1054,7 @@ export class WorkflowRunner {
     return reportLines.join("\n");
   }
 
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   private ensureGateRecords(_runId: string): void {
     const existing = this.gateRepo.findByWorkflow(this.workflowId);
     if (existing.length > 0) return;
