@@ -115,7 +115,7 @@ export class PullRequestRepository {
       mergeCommitSha: null,
       requiredApprovals: 1,
       currentApprovals: 0,
-      isDraft: 0,
+      isDraft: false,
       metadata: input.metadata ? JSON.stringify(input.metadata) : null,
       createdAt: now,
       updatedAt: now,

@@ -12,6 +12,7 @@ import type {
   CreateCIFailureInput,
   CreateFixAttemptInput,
 } from '../db/repositories/code-submission';
+import type { WebhookPayload } from './github-webhook-handler';
 
 // Repository interfaces (subset for type safety)
 interface PullRequestRepository {
@@ -340,5 +341,37 @@ export class SubmissionCoordinator {
       default:
         return 'general';
     }
+  }
+
+  /**
+   * Handle check_run.completed webhook event
+   */
+  async handleCheckRunCompleted(payload: WebhookPayload): Promise<void> {
+    console.log(`[SubmissionCoordinator] Check run completed: ${payload.check_run?.conclusion}`);
+    // TODO: Implement CI failure handling
+  }
+
+  /**
+   * Handle pull_request webhook event
+   */
+  async handlePullRequestEvent(action: string, payload: WebhookPayload): Promise<void> {
+    console.log(`[SubmissionCoordinator] PR event: ${action}`);
+    // TODO: Implement PR event handling
+  }
+
+  /**
+   * Handle pull_request_review webhook event
+   */
+  async handlePullRequestReview(data: { state: string; reviewer?: string }): Promise<void> {
+    console.log(`[SubmissionCoordinator] PR review: ${data.state}`);
+    // TODO: Implement review handling
+  }
+
+  /**
+   * Handle pull_request.closed webhook event
+   */
+  async handlePullRequestClosed(payload: WebhookPayload): Promise<void> {
+    console.log(`[SubmissionCoordinator] PR closed: #${payload.pull_request?.number}`);
+    // TODO: Implement PR closed handling
   }
 }

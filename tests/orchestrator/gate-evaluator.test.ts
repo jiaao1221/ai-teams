@@ -14,44 +14,101 @@ function mockJudgeProvider(scores: Array<{ dimension: string; score: number; rea
 }
 
 const HIGH_SCORES = [
-  { dimension: "是否回应了项目目标", score: 4, reason: "Good" },
-  { dimension: "需求是否可测试", score: 4, reason: "Clear" },
-  { dimension: "约束是否明确", score: 3, reason: "OK" },
+  { dimension: "是否回应了项目目标 (1-5)", score: 4, reason: "Good" },
+  { dimension: "需求是否完整且可验证 (1-5)", score: 4, reason: "Clear" },
+  { dimension: "用户故事是否覆盖主要场景 (1-5)", score: 4, reason: "OK" },
+  { dimension: "约束条件是否明确且合理 (1-5)", score: 4, reason: "Good" },
+  { dimension: "优先级划分是否清晰 (1-5)", score: 4, reason: "Clear" },
+  { dimension: "成功标准是否可量化 (1-5)", score: 4, reason: "OK" },
 ];
 
 const LOW_SCORES = [
-  { dimension: "d1", score: 2, reason: "Poor" },
-  { dimension: "d2", score: 2, reason: "Weak" },
-  { dimension: "d3", score: 2, reason: "Bad" },
+  { dimension: "是否回应了项目目标 (1-5)", score: 2, reason: "Poor" },
+  { dimension: "需求是否完整且可验证 (1-5)", score: 2, reason: "Weak" },
+  { dimension: "用户故事是否覆盖主要场景 (1-5)", score: 2, reason: "Bad" },
+  { dimension: "约束条件是否明确且合理 (1-5)", score: 2, reason: "Poor" },
+  { dimension: "优先级划分是否清晰 (1-5)", score: 2, reason: "Weak" },
+  { dimension: "成功标准是否可量化 (1-5)", score: 2, reason: "Bad" },
 ];
 
 const VALID_DOC = `# Test - 产品设计文档
 
 ## 1. 项目概述
-这是一个测试项目
+### 背景
+这是一个测试项目，旨在验证门禁评估系统的功能是否正常工作。该项目涉及多个模块的协同工作。
+
+### 目标
+为用户提供高质量的软件产品，确保所有功能都能正常运行。
+
+### 范围
+包含用户管理、登录认证、数据展示等核心功能模块。
 
 ## 2. 用户故事 / 用例
-- 作为用户，我希望能够登录，以便访问系统
+### 主要角色
+- 普通用户：使用系统进行日常操作
+- 管理员：管理系统配置和用户权限
+
+### 用户故事（至少2个）
+**故事1：**
+作为普通用户，我希望能够使用用户名和密码登录系统，以便访问我的个人数据和功能。
+
+**故事2：**
+作为管理员，我希望能够管理用户账户和权限，以便维护系统的安全性和可控性。
+
+**故事3：**
+作为访客，我希望能够浏览公开内容，以便了解系统的基本功能。
 
 ## 3. 功能需求
-- 用户登录
+### 核心功能
+- User login with OAuth support
+- User management with CRUD operations
+- Permission control and role assignment
+
+### 辅助功能
+- Avatar upload functionality
+- System logging and monitoring
 
 ## 4. 非功能性需求
-- 响应时间 < 200ms
+### 性能要求
+- 页面加载时间 < 200ms
+- 支持并发用户 1000+
+- API响应时间 < 100ms
+
+### 安全要求
+- 用户数据加密存储
+- 支持 OAuth 2.0 登录
+- 密码需要符合复杂度要求
+
+### 可用性要求
+- 系统可用性 99.9%
+- 支持故障自动恢复
+- 提供完善的错误提示
+
+### 兼容性要求
+- 支持 Chrome/Firefox/Safari 最新两个版本
+- 支持移动端浏览器访问
 
 ## 5. 技术选型建议
-- React + Node.js
+- 前端：React + TypeScript
+- 后端：Node.js + Express
+- 数据库：PostgreSQL
+- 缓存：Redis
 
 ## 6. 约束条件
-- 必须在 2 周内完成
+- 开发周期必须在 2 周内完成
+- 团队规模限制为 3 人
+- 预算限制为 10 万元
 
 ## 7. 优先级排序
-- P0: 登录功能
-- P1: 用户管理
-- P2: 报表导出
+- P0: 用户登录功能（核心功能，必须完成）
+- P1: 用户管理功能（重要功能，影响运营）
+- P2: 报表导出功能（增值功能，可延后）
 
 ## 8. 成功标准
-- 所有 P0 功能上线`;
+- 用户登录成功率达到 99% 以上
+- 系统响应时间平均在 100ms 以内
+- 代码覆盖率达到 80% 以上
+- 所有 P0 功能上线且无严重 Bug`;
 
 describe("GateEvaluator", () => {
   it("passes brainstorming->ui_design gate with valid 8-section content", async () => {
@@ -60,7 +117,7 @@ describe("GateEvaluator", () => {
     const result = await evaluator.evaluate("brainstorming", "ui_design", VALID_DOC, "Test project");
 
     expect(result.passed).toBe(true);
-    expect(result.average).toBeCloseTo(3.67, 1);
+    expect(result.average).toBeCloseTo(4.0, 1);
     expect(result.structureErrors).toHaveLength(0);
     expect(result.allApplicableFailed).toBe(false);
   });
@@ -100,10 +157,43 @@ describe("GateEvaluator", () => {
   it("fails when user story format is missing", async () => {
     const provider = mockJudgeProvider(HIGH_SCORES);
     const evaluator = new GateEvaluator(provider, "test-model", null, "proj-1");
-    const docBadStories = VALID_DOC.replace(
-      "作为用户，我希望能够登录，以便访问系统",
-      "用户需要登录功能",
-    );
+    // Create a doc with bad user story format
+    const docBadStories = `# Test - 产品设计文档
+
+## 1. 项目概述
+这是一个测试项目的详细描述，包含背景、目标和范围等多个方面的信息，确保内容长度达到要求。
+
+## 2. 用户故事 / 用例
+主要角色包括普通用户和管理员。用户故事如下：
+故事1：用户需要登录功能来访问系统
+故事2：管理员需要管理用户账户
+
+## 3. 功能需求
+- 用户登录功能
+- 用户管理功能
+- 权限控制功能
+
+## 4. 非功能性需求
+- 响应时间小于200ms
+- 系统可用性99.9%
+
+## 5. 技术选型建议
+- React前端
+- Node.js后端
+
+## 6. 约束条件
+- 2周内完成开发
+
+## 7. 优先级排序
+- P0: 用户登录功能
+- P1: 用户管理功能
+- P2: 报表功能
+
+## 8. 成功标准
+- 用户登录成功率99%
+- 系统响应时间100ms
+- 代码覆盖率80%
+- 所有P0功能上线`;
     const result = await evaluator.evaluate("brainstorming", "ui_design", docBadStories, "Test project");
 
     expect(result.passed).toBe(false);
@@ -194,7 +284,7 @@ describe("GateEvaluator", () => {
       "Test project",
     );
 
-    expect(result.scores).toHaveLength(3);
+    expect(result.scores).toHaveLength(6);
     expect(result.scores[0].score).toBe(3);
   });
 
