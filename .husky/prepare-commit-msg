@@ -1,0 +1,23 @@
+#!/bin/sh
+# Prepare commit message hook (optional enhancement)
+
+. "$(dirname "$0")/_/husky.sh"
+
+# This hook can be used to generate commit messages
+# For now, just pass through
+
+# Example: Auto-generate commit message for merge commits
+COMMIT_MSG_FILE=$1
+COMMIT_SOURCE=$2
+
+# If it's a merge commit, leave it alone
+if [ "$COMMIT_SOURCE" = "merge" ]; then
+  exit 0
+fi
+
+# If it's a squash, leave it alone
+if [ "$COMMIT_SOURCE" = "squash" ]; then
+  exit 0
+fi
+
+exit 0

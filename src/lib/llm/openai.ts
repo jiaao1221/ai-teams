@@ -19,6 +19,14 @@ export class OpenAIProvider implements LLMProvider {
       })),
       temperature: request.temperature,
       max_tokens: request.maxTokens,
+      tools: request.tools?.map(t => ({
+        type: "function",
+        function: {
+          name: t.name,
+          description: t.description,
+          parameters: t.parameters,
+        },
+      })),
     });
 
     const choice = response.choices[0];

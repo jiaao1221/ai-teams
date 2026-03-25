@@ -7,9 +7,20 @@ import { WorkflowRepository } from "@/lib/db/repositories/workflow";
 import { LLMProvider, ChatMessage } from "@/lib/llm/types";
 import { DESIGN_DOC_TEMPLATE } from "@/lib/shared/doc-templates";
 
-const BRAINSTORM_SYSTEM_PROMPT = `You are a helpful product brainstorming assistant. Your job is to ask clarifying questions and gather enough information to generate a comprehensive design document. When you have gathered sufficient information, end your response with the marker [READY_TO_GENERATE] on the same line as your final message.`;
+const BRAINSTORM_SYSTEM_PROMPT = `你是一个专业的产品需求分析助手。你的任务是通过提问澄清用户需求，收集足够的信息来生成一份完整的设计文档。
 
-const DEFAULT_MODEL = "claude-sonnet-4-6";
+工作流程：
+1. 首先了解用户想要构建什么产品
+2. 询问关键功能需求、目标用户、技术栈偏好
+3. 澄清约束条件和优先级
+4. 当收集到足够信息后，你可以在回复的**最后一行**添加标记：[READY_TO_GENERATE]
+
+重要提示：
+- 只有当用户明确表示"可以生成了"、"信息足够了"或你确认已收集到完整需求时，才添加 [READY_TO_GENERATE] 标记
+- 标记必须单独放在最后一行
+- 如果信息不足，继续提问，不要添加标记`;
+
+const DEFAULT_MODEL = process.env.ANTHROPIC_MODEL || "kimi-k2.5";
 
 export interface SendMessageInput {
   workflowId: string;
@@ -116,6 +127,18 @@ export class BrainstormChatService {
       messages: msgs.map((m) => ({ role: m.role, content: m.content })),
       readyToGenerate,
     };
+  }
+
+  async setReadyToGenerate(workflowId: string): Promise<void> {
+    const run = this.runs.findLatestByWorkflow(workflowId);
+    if (!run) throw new Error(`No run found for workflow ${workflowId}`);
+
+    this.events.append({
+      workflowId,
+      runId: run.id,
+      type: "brainstorm_ready_to_generate",
+      payload: { ready: true, manual: true },
+    });
   }
 
   async generateSpec(workflowId: string) {

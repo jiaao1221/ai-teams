@@ -6,6 +6,11 @@ export interface AgentTool {
   execute(args: Record<string, unknown>, workDir: string): Promise<string>;
 }
 
+// Re-export all tools
+export { FileWriteTool } from "./file-write";
+export { FileReadTool } from "./file-read";
+export { ShellTool } from "./shell";
+
 export class ToolRegistry {
   private tools = new Map<string, AgentTool>();
 

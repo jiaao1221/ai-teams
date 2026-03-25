@@ -1,0 +1,73 @@
+#!/bin/sh
+# Commit message hook for validating commit format
+
+. "$(dirname "$0")/_/husky.sh"
+
+COMMIT_MSG_FILE=$1
+COMMIT_MSG=$(head -1 "$COMMIT_MSG_FILE")
+
+# Colors
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+NC='\033[0m'
+
+echo "🔍 Checking commit message format..."
+
+# Check for merge commits (allow them)
+if echo "$COMMIT_MSG" | grep -qE "^Merge (branch|pull request|remote-tracking branch)"; then
+    echo "${GREEN}✅ Merge commit allowed${NC}"
+    exit 0
+fi
+
+# Check Conventional Commits format
+# Format: type(scope)?: description
+# Types: feat, fix, docs, style, refactor, test, chore, ci, build, perf
+CONVENTIONAL_COMMIT_REGEX="^(feat|fix|docs|style|refactor|test|chore|ci|build|perf)(\([a-z-]+\))?!?: .+$"
+
+if ! echo "$COMMIT_MSG" | grep -qE "$CONVENTIONAL_COMMIT_REGEX"; then
+    echo "${RED}❌ Invalid commit message format!${NC}"
+    echo ""
+    echo "Expected format: ${YELLOW}<type>(<scope>)?: <description>${NC}"
+    echo ""
+    echo "Valid types:"
+    echo "  ${GREEN}feat${NC}     - New feature"
+    echo "  ${GREEN}fix${NC}      - Bug fix"
+    echo "  ${GREEN}docs${NC}     - Documentation changes"
+    echo "  ${GREEN}style${NC}    - Code style changes (formatting, semicolons, etc)"
+    echo "  ${GREEN}refactor${NC} - Code refactoring"
+    echo "  ${GREEN}test${NC}     - Adding or updating tests"
+    echo "  ${GREEN}chore${NC}    - Build process or auxiliary tool changes"
+    echo "  ${GREEN}ci${NC}       - CI/CD changes"
+    echo "  ${GREEN}build${NC}    - Build system changes"
+    echo "  ${GREEN}perf${NC}     - Performance improvements"
+    echo ""
+    echo "Examples:"
+    echo "  ${GREEN}feat: add user authentication${NC}"
+    echo "  ${GREEN}fix(auth): resolve login token expiration${NC}"
+    echo "  ${GREEN}docs(api): update API documentation${NC}"
+    echo "  ${GREEN}feat!: breaking change in API${NC}"
+    echo ""
+    echo "${YELLOW}Your commit message:${NC}"
+    echo "  $COMMIT_MSG"
+    exit 1
+fi
+
+# Check message length (max 72 chars for first line)
+MSG_LENGTH=${#COMMIT_MSG}
+if [ $MSG_LENGTH -gt 72 ]; then
+    echo "${YELLOW}⚠️ Commit message is ${MSG_LENGTH} characters (max recommended: 72)${NC}"
+fi
+
+# Check for common issues
+if echo "$COMMIT_MSG" | grep -qE "^\s"; then
+    echo "${RED}❌ Commit message should not start with whitespace${NC}"
+    exit 1
+fi
+
+if echo "$COMMIT_MSG" | grep -qE "\.$"; then
+    echo "${YELLOW}⚠️ Commit message should not end with a period${NC}"
+fi
+
+echo "${GREEN}✅ Commit message format is valid${NC}"
+exit 0

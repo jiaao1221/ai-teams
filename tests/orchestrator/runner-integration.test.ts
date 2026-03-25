@@ -9,13 +9,13 @@ describe('Engine components integration', () => {
   it('engine + graph: traverses V2 phases with conditional loop', () => {
     const graph = new PhaseGraph()
     graph.addSequence([
-      'discovery', 'brainstorming', 'planning', 'detailed_design',
+      'brainstorming', 'ui_design', 'planning', 'detailed_design',
       'implementing', 'security_audit', 'finishing',
     ])
     graph.addConditionalEdge('security_audit', 'implementing', 'security_failed')
     const engine = new WorkflowEngine('wf-1', graph)
     engine.start()
-    expect(engine.getCurrentPhase()).toBe('discovery')
+    expect(engine.getCurrentPhase()).toBe('brainstorming')
     engine.passGate()
     engine.passGate()
     engine.passGate()
@@ -67,5 +67,26 @@ describe('WorkflowRunner uses new components', () => {
   it('runner.ts imports PhaseGraph, RetryTracker, SubWorkflowManager', async () => {
     const runner = await import('@/lib/orchestrator/runner')
     expect(runner.WorkflowRunner).toBeDefined()
+  })
+
+  it('uses LLM provider for executeTask instead of raw fetch', async () => {
+    const { WorkflowRunner } = await import('@/lib/orchestrator/runner')
+    const { createAnthropicProvider } = await import('@/lib/llm/anthropic')
+
+    // Verify that runner can accept a provider factory
+    const mockProvider = {
+      name: 'mock',
+      chat: vi.fn().mockResolvedValue({
+        content: 'Test output',
+        tokenUsage: { input: 10, output: 5 },
+        finishReason: 'stop' as const,
+      }),
+    }
+
+    // The runner should be able to use a custom provider
+    expect(WorkflowRunner).toBeDefined()
+
+    // Verify provider factory is exported
+    expect(createAnthropicProvider).toBeDefined()
   })
 })

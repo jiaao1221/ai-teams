@@ -9,26 +9,40 @@
     "dev:next": "next dev",
     "start:next": "next start",
     "lint": "eslint",
+    "lint:fix": "eslint --fix",
+    "format": "prettier --check src/",
+    "format:fix": "prettier --write src/",
     "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "test:e2e": "playwright test",
+    "test:e2e:ui": "playwright test --ui",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "node -e \"const{createDb}=require('./src/lib/db');const{migrate}=require('drizzle-orm/better-sqlite3/migrator');migrate(createDb(process.env.DATABASE_URL||'./data/ai-teams.db'),{migrationsFolder:'./drizzle'});console.log('Done')\""
+    "db:migrate": "node -e \"const{createDb}=require('./src/lib/db');const{migrate}=require('drizzle-orm/better-sqlite3/migrator');migrate(createDb(process.env.DATABASE_URL||'./data/ai-teams.db'),{migrationsFolder:'./drizzle'});console.log('Done')\"",
+    "prepare": "husky install || true",
+    "setup:hooks": "node scripts/setup-hooks.js"
   },
   "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.2.81",
     "@anthropic-ai/sdk": "^0.80.0",
     "@google/generative-ai": "^0.24.1",
+    "@octokit/rest": "^22.0.1",
     "@xyflow/react": "^12.10.1",
     "better-sqlite3": "^12.8.0",
     "dockerode": "^4.0.9",
     "drizzle-orm": "^0.45.1",
+    "glob": "^13.0.6",
     "next": "16.2.0",
     "openai": "^6.32.0",
     "react": "19.2.4",
     "react-dom": "19.2.4",
+    "react-markdown": "^10.1.0",
     "socket.io": "^4.8.3",
     "socket.io-client": "^4.8.3",
     "uuid": "^13.0.0"
   },
   "devDependencies": {
+    "@commitlint/cli": "^19.0.0",
+    "@commitlint/config-conventional": "^19.0.0",
     "@playwright/test": "^1.58.2",
     "@tailwindcss/postcss": "^4",
     "@types/better-sqlite3": "^7.6.13",
@@ -41,8 +55,25 @@
     "drizzle-kit": "^0.31.10",
     "eslint": "^9",
     "eslint-config-next": "16.2.0",
+    "husky": "^9.0.0",
+    "lint-staged": "^15.0.0",
+    "prettier": "^3.0.0",
     "tailwindcss": "^4",
     "typescript": "^5",
     "vitest": "^4.1.0"
+  },
+  "lint-staged": {
+    "*.{ts,tsx,js,jsx}": [
+      "eslint --fix --max-warnings=0",
+      "prettier --write"
+    ],
+    "*.{json,css,md}": [
+      "prettier --write"
+    ]
+  },
+  "config": {
+    "commitizen": {
+      "path": "@commitlint/cz-commitlint"
+    }
   }
 }

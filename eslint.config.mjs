@@ -11,7 +11,9 @@ const eslintConfig = defineConfig([
     ".next/**",
     "out/**",
     "build/**",
+    "output/**",
     "next-env.d.ts",
+    "e2e-test.js", // Legacy test file
   ]),
 ]);
 

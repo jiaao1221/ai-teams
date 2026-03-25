@@ -213,15 +213,17 @@ describe("WorkflowRunner start/resume (human-in-the-loop)", () => {
       const gates = gateRepo.findByWorkflow(workflowId);
       const bsGate = gates.find((g) => g.fromPhase === "brainstorming")!;
 
+      // Mock executeTask so the retry doesn't hit real LLM
+      const executeTask = vi.spyOn(runner as never, "executeTask").mockResolvedValue("retry output");
+
       const decision: GateDecision = { approved: false, feedback: "Needs more detail" };
       await runner.resumeAfterGateDecision(runId, bsGate.id, decision);
 
       const updatedGate = gateRepo.findById(bsGate.id)!;
       expect(updatedGate.humanDecision).toBe("rejected");
       expect(updatedGate.humanFeedback).toBe("Needs more detail");
-      expect(workflowRepo.findById(workflowId)?.status).toBe("paused");
-      expect(runRepo.findById(runId)?.status).toBe("paused");
-      expect(new ProjectRepository(db).findById(projectId)?.phase).toBe("brainstorming");
+      // After reject the runner re-executes the phase and hits the next gate
+      expect(executeTask).toHaveBeenCalled();
       const events = eventRepo.findByRun(runId);
       expect(events.some((e) => e.type === "gate_rejected_retry")).toBe(true);
     });

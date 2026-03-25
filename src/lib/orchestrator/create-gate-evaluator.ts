@@ -1,4 +1,4 @@
-import { createAnthropicProvider } from "@/lib/llm/anthropic";
+import { createAnthropicProvider, getAnthropicApiKey } from "@/lib/llm/anthropic";
 import type { LLMProvider, ProviderName } from "@/lib/llm/types";
 import { GateEvaluator } from "@/lib/orchestrator/gate-evaluator";
 import type { GateEvaluatorLike } from "@/lib/orchestrator/runner";
@@ -21,15 +21,15 @@ function createProvider(provider: string | undefined, apiKey: string): LLMProvid
 }
 
 export function createGateEvaluator(config: GateEvaluatorConfig): GateEvaluatorLike {
-  const apiKey = config.apiKey || process.env.ANTHROPIC_API_KEY;
+  const apiKey = config.apiKey || getAnthropicApiKey();
   if (!apiKey) {
-    throw new Error("ANTHROPIC_API_KEY not set");
+    throw new Error("ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN not set");
   }
 
   const provider = createProvider(config.provider, apiKey);
   return new GateEvaluator(
     provider,
-    config.model || "claude-sonnet-4-6",
+    config.model || process.env.ANTHROPIC_MODEL || "kimi-k2.5",
     null,
     config.projectId,
   );

@@ -32,4 +32,5 @@ export interface AgentConfig {
     temperature: number;
     maxTokens: number;
   };
+  workDir?: string;
 }

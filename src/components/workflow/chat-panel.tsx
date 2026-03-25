@@ -11,10 +11,11 @@ interface Props {
   readyToGenerate: boolean;
   onSend: (message: string) => void;
   onGenerate: () => void;
+  onManualReady?: () => void;
   sending: boolean;
 }
 
-export function ChatPanel({ messages, readyToGenerate, onSend, onGenerate, sending }: Props) {
+export function ChatPanel({ messages, readyToGenerate, onSend, onGenerate, onManualReady, sending }: Props) {
   const [input, setInput] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -55,6 +56,24 @@ export function ChatPanel({ messages, readyToGenerate, onSend, onGenerate, sendi
           {sending ? "生成中..." : "生成设计文档"}
         </button>
       </div>
+
+      {/* Manual generate hint */}
+      {!readyToGenerate && messages.length > 0 && (
+        <div
+          className="px-4 py-2 text-[10px] text-center"
+          style={{ background: "var(--surface-1)", color: "var(--text-muted)" }}
+        >
+          <span>AI 认为信息还不够？如果你确认信息已足够，</span>
+          <button
+            onClick={onManualReady}
+            disabled={sending}
+            className="underline hover:no-underline ml-1"
+            style={{ color: "var(--accent)" }}
+          >
+            点击强制生成设计文档
+          </button>
+        </div>
+      )}
 
       <div
         ref={scrollRef}
